@@ -17,8 +17,9 @@ Early days. See [docs/PLAN.md](docs/PLAN.md) for the full plan and the [issues](
 | 4 | Sensors: windows, apps, mouse and keyboard | ✅ |
 | 5 | Sensors: sound, mic and camera, clipboard, files, notifications | ✅ |
 | 6 | Sensors: devices, hardware, time | |
-| 7 | AI eyes: a small local model that labels what's on screen | |
-| 8 | Settings and polish | |
+| 7 | Drawer: his own little drawer at the screen edge to put him away in, which you decorate | |
+| 8 | AI eyes: a small local model that labels what's on screen | |
+| 9 | Settings and polish | |
 
 ## Privacy
 

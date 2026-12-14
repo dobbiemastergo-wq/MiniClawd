@@ -103,6 +103,15 @@ MiniClawd/
 - Only normal app windows count (what Alt-Tab shows): tool windows, overlays (click-through), cloaked windows (other virtual desktops) and edges too close to a monitor's top (maximized windows) are skipped.
 - Since M2 the brain decides what he does; the body only plays moves (walk, sit, dance, juggle…) and reports what happens to it (`pet.grabbed`, `pet.poked`, `pet.thrown`, `pet.dropped`, `pet.landed`, `pet.crashed` after two or more bounces, `pet.fell`). A poke leaves him where he stood; the brain decides whether he hops or huffs.
 
+### His drawer (M7, after M6)
+Decided with you: a little drawer at the side of the screen where he can be put away, and whose inside you decorate.
+- **Where:** the right screen edge, low (just above the taskbar), on the monitor furthest right. Normally invisible: when the mouse touches the edge there, a small drawer front with a handle slides a few pixels out.
+- **Open and close:** pull the handle (drag it left, or click it) and the drawer slides out, showing his room inside, seen from above the front like looking into an open drawer: back wall, floor, furniture. Push it back (or click away) to close it.
+- **Put him away:** drag him over the drawer and let go: he drops in and it slides shut. **Take him out:** open it and drag him out, or double-click the handle and he climbs out.
+- **He lives inside:** while put away, his brain keeps going with calm reactions (sleeping in bed, reading, dancing to music, thinking while Claude works), seen whenever you open the drawer. Closed, nothing is drawn (near-zero CPU). When something needs you (Claude waiting for your answer) the closed drawer rattles a little.
+- **Decorating, everything unlocked:** with the drawer open, a brush button opens a tray of furniture (bed, lamp, rug, plant, bookshelf, desk with a tiny laptop, beanbag, TV, aquarium, posters, string lights, a window with a view…), wallpapers and floors. Drag items in to place them, drag them out to remove, right-click to flip. He uses what's there: sleeps in the bed, reads by the shelf, sits on the beanbag, watches the fish. All art original.
+- **Saved** as a small layout file in `%APPDATA%\MiniClawd\home.json` (item names and positions only).
+
 ### Performance budget
 - Held or flying: the monitor's refresh rate (capped at 144 fps), from a high-resolution frame clock on its own thread (WinForms timers top out around 64 Hz). Walking, landing, settling: 30 fps. Calm or asleep: 10 fps. Hidden: 0 fps. (`MINICLAWD_FPS_LOG=<file>` logs the real frame rate.)
 - Idle CPU under 1%, RAM ~60–100 MB (not counting the AI).
@@ -250,8 +259,9 @@ Each one ends with something you can run and play with.
 | 4 | **Sensors 1** | Windows, apps, shell, fullscreen, mouse, cursor shape, keyboard actions. Hooks drop out during games. |
 | 5 | **Sensors 2** | Audio beat dancing, mic/cam hiding, clipboard, files, Recycle Bin, notifications. |
 | 6 | **Sensors 3** | CPU/GPU/RAM, network, devices, system events, time and idle. |
-| 7 | **AI eyes** | Local AI running on the AMD GPU, rules + AI classifier, window text, optional screen glance, ignore list, blindfold. |
-| 8 | **Settings + polish** | Settings window, start with Windows, tuning pass on every reaction, installer or single .exe. |
+| 7 | **Drawer** | His drawer at the right screen edge: pull it out, put him away and take him out, he lives inside, decorate it with furniture, wallpapers and floors (§4). |
+| 8 | **AI eyes** | Local AI running on the AMD GPU, rules + AI classifier, window text, optional screen glance, ignore list, blindfold. |
+| 9 | **Settings + polish** | Settings window, start with Windows, tuning pass on every reaction, installer or single .exe. |
 
 ## 11. Testing
 
