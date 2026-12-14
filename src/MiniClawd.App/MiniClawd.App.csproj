@@ -7,6 +7,8 @@
     <AssemblyName>MiniClawd</AssemblyName>
     <RootNamespace>MiniClawd.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- Always x64 Windows, so a plain `dotnet restore` covers the self-contained Release build too. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationIcon>..\..\art\MiniClawd.ico</ApplicationIcon>
   </PropertyGroup>
 
