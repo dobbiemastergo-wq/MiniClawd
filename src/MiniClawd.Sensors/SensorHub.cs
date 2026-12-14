@@ -5,7 +5,8 @@ namespace MiniClawd.Sensors;
 
 /// <summary>
 /// The PC's sensors on a thread of their own, publishing to the event bus: windows and apps, mouse and keyboard,
-/// notifications, the clipboard, mic and camera, the Recycle Bin, files, and sound (which runs on its own). While
+/// notifications, the clipboard, mic and camera, the Recycle Bin, files, sound (which runs on its own), load and
+/// heat, the network, devices, power and system events, and the clock. While
 /// anything runs full screen (a game above all) the mouse and keyboard hooks are removed completely, for
 /// anti-cheat safety, and he stops listening to the sound; both come back when it's gone. You can also switch the
 /// input hooks off altogether (<see cref="InputEnabled"/>).
@@ -22,6 +23,11 @@ public sealed class SensorHub : IDisposable
     private readonly RecycleBinSensor _recycleBin;
     private readonly FileSensor _files;
     private readonly AudioSensor _audio;
+    private readonly HardwareSensor _hardware;
+    private readonly NetworkSensor _network;
+    private readonly DeviceSensor _devices;
+    private readonly SystemSensor _system;
+    private readonly Clockwork _clockwork = new();
     private Timer? _timer;
     private int _ticks;
     private Fullscreen _fullscreen;
@@ -38,6 +44,10 @@ public sealed class SensorHub : IDisposable
         _recycleBin = new RecycleBinSensor(Publish);
         _files = new FileSensor((type, kind) => Publish(type, "kind", kind));
         _audio = new AudioSensor(Publish);
+        _hardware = new HardwareSensor((type, value) => Publish(type, "value", value));
+        _network = new NetworkSensor((type, value) => Publish(type, "value", value));
+        _devices = new DeviceSensor((type, kind) => Publish(type, "kind", kind));
+        _system = new SystemSensor((type, value) => Publish(type, "value", value));
         _input = new InputSensor(type =>
         {
             if (type == "desktop.switched") _windows.DesktopSwitchedByKeys();
@@ -68,17 +78,24 @@ public sealed class SensorHub : IDisposable
         {
             _input.Uninstall();
             _windows.Stop();
+            _system.Dispose();
+            _hardware.Dispose();
         });
         _thread.Post(() =>
         {
             _windows.Start();
             _privacy.Poll();
             _recycleBin.Poll();
+            _hardware.Start();
+            _system.Start(); // its system events window lives on this thread, which pumps messages
+            _system.CheckUpdate();
             CheckFullscreen();
             UpdateInput();
         });
         _files.Start();
         _audio.Start();
+        _network.Start();
+        _devices.Start();
         _timer = new Timer(_ => _thread.Post(Tick), null, 250, 250);
     }
 
@@ -98,7 +115,16 @@ public sealed class SensorHub : IDisposable
             CheckFullscreen();
             _privacy.Poll();
         }
-        if (_ticks % 8 == 0) _recycleBin.Poll();
+        if (_ticks % 8 == 0) // every 2 s
+        {
+            _recycleBin.Poll();
+            _hardware.Poll(Clock());
+        }
+        if (_ticks % 32 == 0) _network.Poll(Clock()); // every 8 s (reading 40-odd network adapters takes ~4 ms)
+        if (_ticks % 120 == 1) // every 30 s
+            foreach (var e in _clockwork.Tick(DateTime.Now, Win32Sys.IdleSeconds())) Publish(e, null);
+        if (_ticks % 240 == 0) _system.Power(); // the battery percentage drifts without an event
+        if (_ticks % 2400 == 0) _system.CheckUpdate(); // every 10 min
     }
 
     private void CheckFullscreen()
@@ -140,5 +166,7 @@ public sealed class SensorHub : IDisposable
         _thread.Dispose();
         _files.Dispose();
         _audio.Dispose();
+        _network.Dispose();
+        _devices.Dispose();
     }
 }

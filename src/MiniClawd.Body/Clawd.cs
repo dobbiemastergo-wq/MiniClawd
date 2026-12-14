@@ -550,6 +550,16 @@ public sealed class Clawd
                 break;
 
             // ---- The PC ----
+            case Moves.Hot: // fanning himself, sweating, a little out of breath
+                _moveAngle = Math.Sin(t * Math.PI * 2 / 1.6) * 2;
+                if (beatNow)
+                {
+                    if (_beat % 3 == 0) Sweat(u);
+                    _squashVelocity -= 0.6;
+                    Beat(_variant == Variants.Nervous ? 0.3 : 0.45);
+                }
+                break;
+
             case Moves.Impatient: // tapping his foot; a huff now and then if he's grumpy
                 if (beatNow)
                 {
@@ -1268,6 +1278,12 @@ public sealed class Clawd
                     return pt < 0.25 ? look with { Arms = ArmPose.Up, Prop = "headphones", PropDY = -3, LookY = -1 } : look;
                 return look with { Prop = "headphones", Eyes = EyeStyle.Happy };
             }
+
+            case Moves.Hot:
+                return look with
+                {
+                    RightArm = even ? ArmPose.Up : ArmPose.Out, Eyes = grumpy || blinking ? EyeStyle.Blink : EyeStyle.Open, LookY = 1,
+                };
 
             case Moves.Impatient:
                 return atCursor with
