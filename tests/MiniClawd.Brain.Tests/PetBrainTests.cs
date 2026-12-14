@@ -431,7 +431,7 @@ public class PetBrainTests
         brain.Handle(At(1, "claude.tool.read"));
         Assert.Equal("reading files", brain.Current?.Reaction.Name);
         var reading = brain.Current!.Id;
-        brain.Handle(At(2, "claude.tool.done"));
+        brain.Handle(At(2, "claude.tool.read.done"));
         brain.Handle(At(2.5, "claude.tool.read"));
         Assert.Equal(reading, brain.Current?.Id); // more reading: the same reaction, kept going
 
@@ -447,6 +447,22 @@ public class PetBrainTests
     }
 
     [Fact]
+    public void A_subagent_or_other_tool_ends_a_step_and_its_end_does_not_keep_the_old_step_going()
+    {
+        var brain = Brain(DefaultCatalogue.Create());
+
+        brain.Handle(At(0, "claude.tool.web"));
+        brain.Handle(At(4, "claude.tool.web.done"));
+        brain.Handle(At(7, "claude.tool.other")); // Agent: a subagent starts
+        Assert.Equal("thinking", brain.Current?.Reaction.Name);
+
+        brain.Handle(At(7, "claude.tool.web"));
+        brain.Handle(At(8, "claude.tool.other.done")); // not the same kind: no extension
+        brain.Tick(T0 + S(15.5));
+        Assert.Equal("thinking", brain.Current?.Reaction.Name);
+    }
+
+    [Fact]
     public void Claude_waiting_for_you_beats_a_step_and_your_answer_ends_it()
     {
         var brain = Brain(DefaultCatalogue.Create());
@@ -455,7 +471,7 @@ public class PetBrainTests
         brain.Handle(At(1, "claude.waiting"));
         Assert.Equal("wave for attention", brain.Current?.Reaction.Name);
 
-        brain.Handle(At(4, "claude.tool.done"));
+        brain.Handle(At(4, "claude.tool.command.done"));
         Assert.NotEqual("wave for attention", brain.Current?.Reaction.Name);
     }
 }

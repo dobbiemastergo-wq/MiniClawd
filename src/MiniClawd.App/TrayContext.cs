@@ -27,6 +27,7 @@ internal sealed class TrayContext : ApplicationContext
         _claude = new ClaudeBridge(_bus);
         _claude.Start();
         _pet.Presence = _claude.Presence;
+        StartDiaryLog();
 
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(2) ?? "dev";
         _menu.Items.Add(new ToolStripMenuItem($"Mini Clawd {version}") { Enabled = false });
@@ -53,6 +54,24 @@ internal sealed class TrayContext : ApplicationContext
 
         _pet.MenuRequested += (_, at) => _menu.Show(at);
         _pet.Show();
+    }
+
+    /// <summary>
+    /// Opt-in diagnostics: set MINICLAWD_DIARY_LOG to a file path to log his decisions and every Claude Code hook
+    /// (event, tool, session and subagent ids only; never prompts, files or output).
+    /// </summary>
+    private void StartDiaryLog()
+    {
+        if (Environment.GetEnvironmentVariable("MINICLAWD_DIARY_LOG") is not { Length: > 0 } path) return;
+        var gate = new Lock();
+        void Write(string line)
+        {
+            lock (gate) File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
+        }
+        _brain.Logged += l => Write($"brain  {l.Kind,-6} {l.Text}");
+        _claude.Seen = (c, followed) => Write(
+            $"hook   {c.Event,-18} {c.ToolName,-14} session {c.SessionId[..Math.Min(8, c.SessionId.Length)]}" +
+            $"{(c.AgentId is { } a ? $" agent {a[..Math.Min(8, a.Length)]}" : "")}{(followed ? " (followed)" : "")}");
     }
 
     private void ShowDebug()

@@ -59,7 +59,7 @@ public static class HookEvents
         "SessionEnd" => "claude.session.end",
         "UserPromptSubmit" => "claude.prompt",
         "PreToolUse" => $"claude.tool.{ToolKind(call.ToolName)}",
-        "PostToolUse" => "claude.tool.done",
+        "PostToolUse" => $"claude.tool.{ToolKind(call.ToolName)}.done",
         "PostToolUseFailure" => call.Interrupted ? "claude.stopped" : "claude.error",
         "PermissionRequest" => "claude.waiting",
         "Notification" => call.NotificationType is "permission_prompt" or "elicitation_dialog"
@@ -86,7 +86,7 @@ public static class HookEvents
                 return "edit";
             case "Bash" or "PowerShell" or "BashOutput" or "KillShell" or "Monitor":
                 return "command";
-            case "Grep" or "Glob" or "LS" or "ToolSearch":
+            case "Grep" or "Glob" or "LS":
                 return "search";
             case "WebFetch" or "WebSearch":
                 return "web";

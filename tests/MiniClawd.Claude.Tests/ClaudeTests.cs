@@ -19,6 +19,7 @@ public class HookEventsTests
     [InlineData("PowerShell", "command")]
     [InlineData("Grep", "search")]
     [InlineData("Glob", "search")]
+    [InlineData("ToolSearch", "other")]
     [InlineData("WebFetch", "web")]
     [InlineData("WebSearch", "web")]
     [InlineData("mcp__Claude_Browser__navigate", "web")]
@@ -32,7 +33,8 @@ public class HookEventsTests
         Assert.Equal("claude.session.start", HookEvents.PetEventType(Call("SessionStart")));
         Assert.Equal("claude.prompt", HookEvents.PetEventType(Call("UserPromptSubmit")));
         Assert.Equal("claude.tool.edit", HookEvents.PetEventType(Call("PreToolUse", "Edit")));
-        Assert.Equal("claude.tool.done", HookEvents.PetEventType(Call("PostToolUse", "Edit")));
+        Assert.Equal("claude.tool.edit.done", HookEvents.PetEventType(Call("PostToolUse", "Edit")));
+        Assert.Equal("claude.tool.other.done", HookEvents.PetEventType(Call("PostToolUse", "Agent")));
         Assert.Equal("claude.error", HookEvents.PetEventType(Call("PostToolUseFailure", "Bash")));
         Assert.Equal("claude.stopped", HookEvents.PetEventType(Call("PostToolUseFailure", "Bash", interrupted: true)));
         Assert.Equal("claude.waiting", HookEvents.PetEventType(Call("PermissionRequest", "Bash")));
@@ -48,7 +50,8 @@ public class HookEventsTests
     {
         var known = DefaultCatalogue.Create().EventTypes;
         foreach (var type in new[] { "claude.session.start", "claude.prompt", "claude.tool.read", "claude.tool.edit",
-                     "claude.tool.command", "claude.tool.search", "claude.tool.web", "claude.tool.other", "claude.tool.done",
+                     "claude.tool.command", "claude.tool.search", "claude.tool.web", "claude.tool.other", "claude.tool.read.done",
+                     "claude.tool.other.done",
                      "claude.error", "claude.waiting", "claude.done", "claude.compact", "claude.compact.done" })
             Assert.Contains(type, known);
     }
@@ -86,8 +89,9 @@ public class ClaudeSessionsTests
     public void Follows_the_session_you_last_prompted_others_are_buddies()
     {
         var sessions = new ClaudeSessions();
-        Assert.True(sessions.Record(Call("SessionStart", "a", model: "claude-opus-5-5"), T0));
-        Assert.False(sessions.Record(Call("SessionStart", "b", model: "claude-haiku-5-5"), T0));
+        sessions.Record(Call("SessionStart", "a", model: "claude-opus-5-5"), T0);
+        sessions.Record(Call("SessionStart", "b", model: "claude-haiku-5-5"), T0);
+        sessions.Record(Call("UserPromptSubmit", "a"), T0);
         Assert.False(sessions.Record(Call("PreToolUse", "b", tool: "Read"), T0));
 
         Assert.True(sessions.Record(Call("UserPromptSubmit", "b"), T0.AddSeconds(5)));
@@ -97,6 +101,18 @@ public class ClaudeSessionsTests
         Assert.Equal(("a", "claude-opus-5-5"), (buddy.Id, buddy.Model));
         Assert.False(sessions.Record(Call("PreToolUse", "a", tool: "Read"), T0.AddSeconds(6)));
         Assert.Equal(WorkState.Working, sessions.Presence(T0.AddSeconds(6)).Buddies[0].State);
+    }
+
+    [Fact]
+    public void Before_any_prompt_he_follows_the_latest_activity()
+    {
+        var sessions = new ClaudeSessions();
+        sessions.Record(Call("SessionStart", "quiet"), T0);
+        Assert.True(sessions.Record(Call("PreToolUse", "busy", tool: "Bash"), T0.AddSeconds(1)));
+        Assert.Equal("quiet", Assert.Single(sessions.Presence(T0.AddSeconds(1)).Buddies).Id);
+
+        sessions.Record(Call("UserPromptSubmit", "quiet"), T0.AddSeconds(2));
+        Assert.False(sessions.Record(Call("PreToolUse", "busy", tool: "Bash"), T0.AddSeconds(3))); // a prompt pins him
     }
 
     [Fact]

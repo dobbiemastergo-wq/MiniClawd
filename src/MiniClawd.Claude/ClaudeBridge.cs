@@ -17,6 +17,9 @@ public sealed partial class ClaudeBridge : IDisposable
 
     public string? Problem => _listener.Problem;
 
+    /// <summary>Every hook call that arrives (on the listener's thread), e.g. for a diagnostics log.</summary>
+    public Action<HookCall, bool>? Seen { get; set; }
+
     public ClaudeBridge(EventBus bus, int port = HookListener.DefaultPort)
     {
         _bus = bus;
@@ -33,6 +36,7 @@ public sealed partial class ClaudeBridge : IDisposable
         if (HookCall.Parse(body) is not { } call) return;
         var now = DateTimeOffset.Now;
         var followed = Sessions.Record(call, now);
+        Seen?.Invoke(call, followed);
 
         if (call.Event is "Stop" or "SessionStart" && call.TranscriptPath is { } transcript && Sessions.NeedsModel(call.SessionId) &&
             ModelFromTranscript(transcript) is { } model)

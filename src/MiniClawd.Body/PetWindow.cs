@@ -52,7 +52,8 @@ public sealed class PetWindow : Form
     public Func<ClaudePresence>? Presence { get; set; }
 
     private readonly List<MiniWindow> _minis = [];
-    private double _nextPresence, _groundY = double.NaN;
+    private double _nextPresence, _groundY = double.NaN, _lastPetX = double.NaN;
+    private int _behind = -1;
 
     /// <summary>Right-click on him: the app shows its menu at this screen point.</summary>
     public event EventHandler<Point>? MenuRequested;
@@ -229,11 +230,17 @@ public sealed class PetWindow : Form
         if (_minis.Count == 0) return false;
 
         if (_clawd.Activity is not (Activity.Held or Activity.Airborne) || double.IsNaN(_groundY)) _groundY = _clawd.Y;
+        // Clones trail behind him: the side away from where he last went.
+        if (!double.IsNaN(_lastPetX) && Math.Abs(_clawd.X - _lastPetX) > 0.5) _behind = -Math.Sign(_clawd.X - _lastPetX);
+        _lastPetX = _clawd.X;
+
         var s = _clawd.Scale;
-        var ms = Math.Max(1, s - 1);
+        var buddyScale = Math.Max(1, s - 1);
+        var cloneScale = Math.Max(1, s - 2);
         var area = Screen.FromPoint(new Point((int)_clawd.X, (int)_clawd.Y)).WorkingArea;
         var busy = false;
         int clones = 0, buddies = 0;
+        var cloneCount = _minis.Count(m => m.IsClone);
         foreach (var mini in _minis.ToArray())
         {
             if (mini.Gone)
@@ -243,13 +250,31 @@ public sealed class PetWindow : Form
                 mini.Dispose();
                 continue;
             }
-            var slot = mini.IsClone ? clones++ : buddies++;
-            var side = mini.IsClone ? -1 : 1;
-            var offset = 12 * s + 9 * ms + slot * 18 * ms;
+            int ms, side;
+            double offset, follow;
+            if (mini.IsClone)
+            {
+                // Ducklings: small, close behind him, each a little slower to follow than the one before.
+                var slot = clones++;
+                ms = cloneScale;
+                side = _behind;
+                offset = 10 * s + 7 * ms + slot * 13 * ms;
+                follow = 6 / (1 + 0.4 * slot);
+            }
+            else
+            {
+                // Buddies: a step apart on his right (they don't swap sides as he moves); past the clones if
+                // those trail on the same side.
+                var slot = buddies++;
+                ms = buddyScale;
+                side = 1;
+                offset = 10 * s + 18 * ms + slot * 22 * ms + (_behind == 1 ? cloneCount * 13 * cloneScale : 0);
+                follow = 2.5;
+            }
             var x = _clawd.X + side * offset;
             if (x < area.Left + 10 * ms || x > area.Right - 10 * ms) x = _clawd.X - side * offset; // no room: other side
             if (!mini.Visible) mini.Show();
-            mini.Step(now, dt, x, _groundY, ms);
+            mini.Step(now, dt, x, _groundY, ms, _clawd.X, follow);
             busy |= mini.Busy;
         }
         return busy;

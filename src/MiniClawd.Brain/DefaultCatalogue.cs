@@ -34,13 +34,17 @@ public static class DefaultCatalogue
     /// <summary>A tool step: quick (no prop staging), kept alive by more of the same, then back to thinking.</summary>
     private static Reaction ClaudeStep(string name, string move, string trigger) => new(name, move)
     {
-        Triggers = [trigger], Priority = 50, Duration = S(8), ExtendOn = ["claude.tool.done"],
+        // Only more of the same kind keeps it going; any other tool (a subagent too) ends it.
+        Triggers = [trigger], Priority = 50, Duration = S(8), ExtendOn = [trigger + ".done"],
         EndsOn = [.. ClaudeStops, .. ClaudeTools.Where(t => t != trigger)], Then = "thinking", Staged = false,
     };
 
-    /// <summary>Claude Code tool steps, by kind (see MiniClawd.Claude.HookEvents).</summary>
+    /// <summary>Claude Code tool steps, by kind (see MiniClawd.Claude.HookEvents); "other" is any tool without its own look.</summary>
     public static readonly string[] ClaudeTools =
-        ["claude.tool.read", "claude.tool.edit", "claude.tool.command", "claude.tool.search", "claude.tool.web"];
+        ["claude.tool.read", "claude.tool.edit", "claude.tool.command", "claude.tool.search", "claude.tool.web", "claude.tool.other"];
+
+    /// <summary>A step of each kind finished (PostToolUse).</summary>
+    public static readonly string[] ClaudeToolsDone = [.. ClaudeTools.Select(t => t + ".done")];
 
     public static Catalogue Create() => new()
     {
@@ -94,7 +98,7 @@ public static class DefaultCatalogue
             new("thinking", Moves.Think)
             {
                 Triggers = ["claude.prompt", "claude.tool.other"], Priority = 48, Duration = S(90),
-                ExtendOn = ["claude.tool.done"], EndsOn = ClaudeStops,
+                ExtendOn = ClaudeToolsDone, EndsOn = ClaudeStops,
             },
             ClaudeStep("reading files", Moves.Read, "claude.tool.read"),
             ClaudeStep("editing", Moves.Hammer, "claude.tool.edit"),
@@ -108,7 +112,7 @@ public static class DefaultCatalogue
             },
             new("wave for attention", Moves.Wave)
             {
-                Triggers = ["claude.waiting"], Priority = 80, Duration = S(8), EndsOn = ["claude.prompt", "claude.tool.done"],
+                Triggers = ["claude.waiting"], Priority = 80, Duration = S(8), EndsOn = ["claude.prompt", .. ClaudeToolsDone],
                 Variants = [Variants.Grumpy, Variants.Sleepy],
             },
             new("oh no", Moves.Nervous)

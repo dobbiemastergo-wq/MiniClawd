@@ -53,7 +53,9 @@ public sealed class ClaudeSessions
                 s.LastPrompt = now;
                 _focus = s.Id;
             }
-            _focus ??= s.Id;
+            // Until you've sent a prompt somewhere (e.g. right after he starts), he follows whatever is busiest now.
+            if (_focus is null || _sessions.TryGetValue(_focus, out var f) && f.LastPrompt == default && call.AgentId is null)
+                _focus = s.Id;
 
             if (call.Event is "SubagentStart" or "SubagentStop" || call.AgentId is not null)
             {
