@@ -4,6 +4,9 @@ public enum Activity { Idle, Walk, Sit, Sleep, Held, Airborne, Land }
 
 public enum ParticleKind { Dust, Z }
 
+/// <summary>Motion: refresh rate (capped). Busy: 30 fps. Calm: 10 fps.</summary>
+public enum Pace { Motion, Busy, Calm }
+
 public sealed class Particle
 {
     public ParticleKind Kind;
@@ -19,7 +22,7 @@ public sealed class Clawd
 {
     // Tuning, in sprite pixels (per second, per second²).
     private const double Gravity = 900, HopSpeed = 140, PokeHopSpeed = 90, WalkSpeed = 14;
-    private const double BounceAbove = 420, MaxThrow = 2200, SleepAfterSeconds = 120;
+    private const double BounceAbove = 420, MaxThrow = 1400, SleepAfterSeconds = 120;
     private const double HalfWidth = 10, BodyHeight = 14; // around the feet, for walls and the ceiling
 
     private readonly World _world = new();
@@ -54,12 +57,12 @@ public sealed class Clawd
 
     public bool IsHeld => Activity == Activity.Held;
 
-    /// <summary>How often he wants a new frame: smooth when moving, slow when calm.</summary>
-    public int FrameIntervalMs =>
-        Activity is Activity.Held or Activity.Airborne or Activity.Walk or Activity.Land ||
-        Math.Abs(Angle) > 0.3 || Math.Abs(Squash) > 0.01 || Particles.Exists(p => p.Kind == ParticleKind.Dust)
-            ? 33
-            : 100;
+    /// <summary>How smooth he needs to be right now: flying and held get the full refresh rate.</summary>
+    public Pace Pace =>
+        Activity is Activity.Held or Activity.Airborne ? Pace.Motion
+        : Activity is Activity.Walk or Activity.Land || Math.Abs(Angle) > 0.3 || Math.Abs(Squash) > 0.01 ||
+          Particles.Exists(p => p.Kind == ParticleKind.Dust) ? Pace.Busy
+        : Pace.Calm;
 
     public void Attach(nint self) => _self = self;
 

@@ -101,7 +101,7 @@ MiniClawd/
 - Until the brain lands (M2), the body runs a simple idle life of its own: idle, blink, look at the cursor when it's near, walk (sometimes off the edge), sit, hop, sleep after 2 minutes without input (with floating z's).
 
 ### Performance budget
-- 30 fps while active, 10 fps while asleep or idle, 0 fps while hidden.
+- Held or flying: the monitor's refresh rate (capped at 144 fps), from a high-resolution frame clock on its own thread (WinForms timers top out around 64 Hz). Walking, landing, settling: 30 fps. Calm or asleep: 10 fps. Hidden: 0 fps. (`MINICLAWD_FPS_LOG=<file>` logs the real frame rate.)
 - Idle CPU under 1%, RAM ~60–100 MB (not counting the AI).
 - Frames are only drawn when something changed; identical idle frames are skipped. Dragging redraws on mouse movement, capped at ~120 fps.
 - Hidden (0 fps) whenever Windows reports a full-screen app (game, video, presentation); full game handling with input hooks is M4.

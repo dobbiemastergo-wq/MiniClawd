@@ -18,8 +18,9 @@ public sealed class PetWindow : Form
 
     private readonly ClawdArt _art = ClawdArt.Load();
     private readonly Clawd _clawd = new();
-    private readonly System.Windows.Forms.Timer _timer = new();
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly FrameClock _clock;
+    private int _refreshRate = 60;
+    private readonly Stopwatch _time = Stopwatch.StartNew();
     private readonly uint[] _frame;
     private readonly Bitmap _sprite;
     private readonly ImageAttributes _crisp = new();
@@ -53,7 +54,7 @@ public sealed class PetWindow : Form
         _sprite = new Bitmap(_art.Width, _art.Height, PixelFormat.Format32bppPArgb);
         _crisp.SetWrapMode(WrapMode.TileFlipXY); // no half-transparent fringe on the sprite's edges
 
-        _timer.Tick += (_, _) => Tick();
+        _clock = new FrameClock(this, Tick);
     }
 
     protected override CreateParams CreateParams
@@ -87,8 +88,7 @@ public sealed class PetWindow : Form
         _clawd.Attach(Handle);
         _clawd.Spawn();
         _last = Now;
-        _timer.Interval = 33;
-        _timer.Start();
+        _clock.Fps = 30;
     }
 
     /// <summary>Drop him back onto the main screen (e.g. if he got lost).</summary>
@@ -106,22 +106,24 @@ public sealed class PetWindow : Form
         set
         {
             _paused = value;
-            if (value) { base.Hide(); _timer.Interval = 1000; }
+            if (value) { base.Hide(); _clock.Fps = 1; }
             else if (!_hiddenForFullScreen) { base.Show(); _lastKey = ""; }
         }
     }
 
-    private double Now => _clock.Elapsed.TotalSeconds;
+    private double Now => _time.Elapsed.TotalSeconds;
 
     private void Tick()
     {
         var now = Now;
+        TraceFps(now);
         var dt = Math.Clamp(now - _last, 0, 0.05);
         _last = now;
 
         if (now >= _nextChecks)
         {
             _nextChecks = now + 1;
+            _refreshRate = FrameClock.RefreshRate(Screen.FromPoint(new Point((int)_clawd.X, (int)_clawd.Y)));
             // Out of the way of full-screen games and videos (cheap check; full game handling is M4).
             var fullScreen = Native.SomethingIsFullScreen();
             if (fullScreen != _hiddenForFullScreen)
@@ -135,7 +137,7 @@ public sealed class PetWindow : Form
         }
         if (_paused || _hiddenForFullScreen)
         {
-            _timer.Interval = 1000;
+            _clock.Fps = 1; // just keep checking whether he may come back
             return;
         }
 
@@ -143,7 +145,12 @@ public sealed class PetWindow : Form
         _clawd.Scale = Math.Max(1, (int)Math.Round(SizeLevel * dpi / 96.0, MidpointRounding.AwayFromZero));
         _clawd.Update(dt, now, Cursor.Position);
         Render();
-        _timer.Interval = _clawd.FrameIntervalMs;
+        _clock.Fps = _clawd.Pace switch
+        {
+            Pace.Motion => Math.Min(_refreshRate, 144),
+            Pace.Busy => 30,
+            _ => 10,
+        };
     }
 
     private void Render()
@@ -196,6 +203,21 @@ public sealed class PetWindow : Form
             BlendOp = Native.AC_SRC_OVER, SourceConstantAlpha = 255, AlphaFormat = Native.AC_SRC_ALPHA,
         };
         Native.UpdateLayeredWindow(Handle, 0, ref dst, ref size, _memDc, ref src, 0, ref blend, Native.ULW_ALPHA);
+    }
+
+    // Opt-in diagnostics: set MINICLAWD_FPS_LOG to a file path to log frames per second and activity.
+    private static readonly string? FpsLog = Environment.GetEnvironmentVariable("MINICLAWD_FPS_LOG");
+    private int _framesThisSecond;
+    private double _fpsSecond;
+
+    private void TraceFps(double now)
+    {
+        if (FpsLog is null) return;
+        _framesThisSecond++;
+        if (now - _fpsSecond < 1) return;
+        File.AppendAllText(FpsLog, $"{now:F1}s {_framesThisSecond} fps {_clawd.Activity} refresh={_refreshRate}{Environment.NewLine}");
+        _framesThisSecond = 0;
+        _fpsSecond = now;
     }
 
     private static readonly string[] ZGlyph = ["####", "..#.", ".#..", "####"];
@@ -269,7 +291,7 @@ public sealed class PetWindow : Form
         if (e.Button == MouseButtons.Left)
         {
             _clawd.Grab(Now, Cursor.Position);
-            _timer.Interval = 15; // follow the cursor tightly while held
+            _clock.Fps = Math.Min(_refreshRate, 144); // follow the cursor tightly while held
         }
     }
 
@@ -278,9 +300,7 @@ public sealed class PetWindow : Form
         base.OnMouseMove(e);
         if (_clawd.IsHeld)
         {
-            _clawd.DragTo(Now, Cursor.Position);
-            // Move with the mouse, not the timer, but at most ~120 times a second (gaming mice report 1000).
-            if (Now - _last >= 1 / 120.0) Tick();
+            _clawd.DragTo(Now, Cursor.Position); // sampled for the throw; drawn on the next frame
         }
     }
 
@@ -301,7 +321,7 @@ public sealed class PetWindow : Form
     {
         if (disposing)
         {
-            _timer.Dispose();
+            _clock.Dispose();
             _sprite.Dispose();
             _crisp.Dispose();
             _brush.Dispose();
