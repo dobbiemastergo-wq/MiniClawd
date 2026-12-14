@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using MiniClawd.Body;
 using MiniClawd.Brain;
+using MiniClawd.Claude;
 
 namespace MiniClawd.App;
 
@@ -14,6 +15,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly EventBus _bus = new();
     private readonly PetBrain _brain = new(DefaultCatalogue.Create(), DateTimeOffset.Now);
     private readonly PetWindow _pet;
+    private readonly ClaudeBridge _claude;
     private DebugWindow? _debug;
     private readonly ToolStripMenuItem _show;
     private readonly ToolStripMenuItem[] _sizes;
@@ -22,6 +24,9 @@ internal sealed class TrayContext : ApplicationContext
     {
         _icon = CrabIcon(SystemInformation.SmallIconSize.Width);
         _pet = new PetWindow(_brain, _bus);
+        _claude = new ClaudeBridge(_bus);
+        _claude.Start();
+        _pet.Presence = _claude.Presence;
 
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(2) ?? "dev";
         _menu.Items.Add(new ToolStripMenuItem($"Mini Clawd {version}") { Enabled = false });
@@ -38,6 +43,7 @@ internal sealed class TrayContext : ApplicationContext
         _menu.Items.Add(size);
 
         _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(new ClaudeMenu(_claude).Item);
         _menu.Items.Add("Debug window", null, (_, _) => ShowDebug());
         _menu.Items.Add(new ToolStripMenuItem("Settings (coming soon)") { Enabled = false });
         _menu.Items.Add(new ToolStripSeparator());
@@ -72,6 +78,7 @@ internal sealed class TrayContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         _debug?.Dispose();
+        _claude.Dispose();
         _pet.Close();
         _pet.Dispose();
         _tray.Visible = false;

@@ -30,10 +30,7 @@ public sealed class PetWindow : Form
     private readonly ImageAttributes _crisp = new();
     private readonly SolidBrush _brush = new(Color.Transparent);
 
-    private nint _memDc, _dib, _oldBitmap;
-    private Bitmap? _surface;
-    private Graphics? _g;
-    private int _surfaceW, _surfaceH;
+    private readonly LayeredSurface _surface = new();
     private double _last, _nextChecks;
     private bool _hiddenForFullScreen, _paused;
     private string _lastKey = "";
@@ -49,6 +46,13 @@ public sealed class PetWindow : Form
     /// <summary>Sprite pixels are drawn this many screen pixels wide at 100% display scaling.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int SizeLevel { get; set; } = 3;
+
+    /// <summary>What Claude Code is up to (his hat, buddies and clones); read a few times a second.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<ClaudePresence>? Presence { get; set; }
+
+    private readonly List<MiniWindow> _minis = [];
+    private double _nextPresence, _groundY = double.NaN;
 
     /// <summary>Right-click on him: the app shows its menu at this screen point.</summary>
     public event EventHandler<Point>? MenuRequested;
@@ -165,6 +169,7 @@ public sealed class PetWindow : Form
         }
         if (_paused || _hiddenForFullScreen)
         {
+            foreach (var mini in _minis) mini.Hide();
             _clock.Fps = 1; // just keep checking whether he may come back
             return;
         }
@@ -173,10 +178,12 @@ public sealed class PetWindow : Form
         _clawd.Scale = Math.Max(1, (int)Math.Round(SizeLevel * dpi / 96.0, MidpointRounding.AwayFromZero));
         _clawd.Update(dt, now, Cursor.Position);
         Render();
+        var minisBusy = StepMinis(now, dt);
         _clock.Fps = _clawd.Pace switch
         {
             Pace.Motion => Math.Min(_refreshRate, 144),
             Pace.Busy => 30,
+            _ when minisBusy => 30,
             _ => 10,
         };
     }
@@ -191,7 +198,79 @@ public sealed class PetWindow : Form
         var id = choice?.Id ?? 0;
         if (id == _performing) return;
         _performing = id;
-        _clawd.Perform(choice?.Move ?? Moves.Idle, choice?.Variant ?? Variants.Normal, now);
+        _clawd.Perform(choice?.Move ?? Moves.Idle, choice?.Variant ?? Variants.Normal, now, choice?.Reaction.Staged ?? true);
+    }
+
+    /// <summary>The prop name of a model's hat.</summary>
+    public static string? HatFor(string? model) => Models.Family(model) switch
+    {
+        ModelFamily.Opus => "hat.opus",
+        ModelFamily.Sonnet => "hat.sonnet",
+        ModelFamily.Haiku => "hat.haiku",
+        ModelFamily.Fable => "hat.fable",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Keeps the buddies and clones in step with Claude Code and beside him: clones on one side, buddies on
+    /// the other, waiting on the ground while he's carried or flying. Returns whether any of them is busy.
+    /// </summary>
+    private bool StepMinis(double now, double dt)
+    {
+        if (Presence is { } presence && now >= _nextPresence)
+        {
+            _nextPresence = now + 0.25;
+            var p = presence();
+            _clawd.Hat = HatFor(p.Model);
+            _clawd.Tempo = Models.Tempo(Models.Family(p.Model));
+            Sync(p.Clones, clone: true, now);
+            Sync(p.Buddies, clone: false, now);
+        }
+        if (_minis.Count == 0) return false;
+
+        if (_clawd.Activity is not (Activity.Held or Activity.Airborne) || double.IsNaN(_groundY)) _groundY = _clawd.Y;
+        var s = _clawd.Scale;
+        var ms = Math.Max(1, s - 1);
+        var area = Screen.FromPoint(new Point((int)_clawd.X, (int)_clawd.Y)).WorkingArea;
+        var busy = false;
+        int clones = 0, buddies = 0;
+        foreach (var mini in _minis.ToArray())
+        {
+            if (mini.Gone)
+            {
+                _minis.Remove(mini);
+                mini.Close();
+                mini.Dispose();
+                continue;
+            }
+            var slot = mini.IsClone ? clones++ : buddies++;
+            var side = mini.IsClone ? -1 : 1;
+            var offset = 12 * s + 9 * ms + slot * 18 * ms;
+            var x = _clawd.X + side * offset;
+            if (x < area.Left + 10 * ms || x > area.Right - 10 * ms) x = _clawd.X - side * offset; // no room: other side
+            if (!mini.Visible) mini.Show();
+            mini.Step(now, dt, x, _groundY, ms);
+            busy |= mini.Busy;
+        }
+        return busy;
+    }
+
+    private void Sync(IReadOnlyList<Mini> wanted, bool clone, double now)
+    {
+        foreach (var mini in _minis.Where(m => m.IsClone == clone))
+        {
+            if (wanted.FirstOrDefault(w => w.Id == mini.Id) is { } update)
+            {
+                mini.Mini = update;
+                if (!clone) mini.Hat = HatFor(update.Model);
+            }
+            else
+            {
+                mini.Leave(now);
+            }
+        }
+        foreach (var w in wanted.Where(w => !_minis.Any(m => m.IsClone == clone && m.Id == w.Id)))
+            _minis.Add(new MiniWindow(w, clone, now) { Hat = clone ? null : HatFor(w.Model) });
     }
 
     private void Render()
@@ -211,8 +290,7 @@ public sealed class PetWindow : Form
 
         var w = (_art.Width + 2 * MarginX) * s;
         var h = (_art.Height + MarginTop + MarginBottom) * s;
-        EnsureSurface(w, h);
-        var g = _g!;
+        var g = _surface.Ensure(w, h);
 
         _art.Compose(look, _frame);
         var data = _sprite.LockBits(new Rectangle(0, 0, _art.Width, _art.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
@@ -236,14 +314,7 @@ public sealed class PetWindow : Form
 
         foreach (var p in _clawd.Particles) DrawParticle(g, p, originX, originY, s);
 
-        var dst = new Native.POINT { X = originX, Y = originY };
-        var size = new Native.SIZE { Cx = w, Cy = h };
-        var src = new Native.POINT();
-        var blend = new Native.BLENDFUNCTION
-        {
-            BlendOp = Native.AC_SRC_OVER, SourceConstantAlpha = 255, AlphaFormat = Native.AC_SRC_ALPHA,
-        };
-        Native.UpdateLayeredWindow(Handle, 0, ref dst, ref size, _memDc, ref src, 0, ref blend, Native.ULW_ALPHA);
+        _surface.Present(Handle, originX, originY);
     }
 
     // Opt-in diagnostics: set MINICLAWD_FPS_LOG to a file path to log frames per second and activity.
@@ -310,6 +381,9 @@ public sealed class PetWindow : Form
             case ParticleKind.Bubble:
                 Glyph(g, BubbleGlyph, x, y, glyphPixel, Math.Min(190, late), _palette['b']);
                 break;
+            case ParticleKind.Thought:
+                Fill(g, x, y, s, late, _palette['z']);
+                break;
         }
     }
 
@@ -327,49 +401,6 @@ public sealed class PetWindow : Form
         for (var row = 0; row < glyph.Length; row++)
             for (var col = 0; col < glyph[row].Length; col++)
                 if (glyph[row][col] == '#') g.FillRectangle(_brush, x - w / 2f + col * pixel, y - h / 2f + row * pixel, pixel, pixel);
-    }
-
-    private void EnsureSurface(int w, int h)
-    {
-        if (_g is not null && w == _surfaceW && h == _surfaceH) return;
-        FreeSurface();
-
-        var bmi = new Native.BITMAPINFOHEADER
-        {
-            biSize = (uint)Marshal.SizeOf<Native.BITMAPINFOHEADER>(),
-            biWidth = w, biHeight = -h, // top-down
-            biPlanes = 1, biBitCount = 32,
-        };
-        var screen = Native.GetDC(0);
-        _memDc = Native.CreateCompatibleDC(screen);
-        Native.ReleaseDC(0, screen);
-        _dib = Native.CreateDIBSection(_memDc, ref bmi, 0, out var bits, 0, 0);
-        _oldBitmap = Native.SelectObject(_memDc, _dib);
-
-        // Draw straight into the DIB's memory: premultiplied ARGB is exactly what UpdateLayeredWindow wants.
-        _surface = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
-        _g = Graphics.FromImage(_surface);
-        _g.InterpolationMode = InterpolationMode.NearestNeighbor;
-        _g.PixelOffsetMode = PixelOffsetMode.Half;
-        _g.SmoothingMode = SmoothingMode.None;
-        _g.CompositingQuality = CompositingQuality.HighSpeed;
-        _surfaceW = w;
-        _surfaceH = h;
-    }
-
-    private void FreeSurface()
-    {
-        _g?.Dispose();
-        _surface?.Dispose();
-        _g = null;
-        _surface = null;
-        if (_memDc != 0)
-        {
-            Native.SelectObject(_memDc, _oldBitmap);
-            Native.DeleteObject(_dib);
-            Native.DeleteDC(_memDc);
-            _memDc = _dib = 0;
-        }
     }
 
     // ---- Mouse: grab anywhere on him, throw, or right-click for the menu -------------------------
@@ -412,11 +443,12 @@ public sealed class PetWindow : Form
         {
             _subscription.Dispose();
             _clock.Dispose();
+            foreach (var mini in _minis) mini.Dispose();
             _sprite.Dispose();
             _crisp.Dispose();
             _brush.Dispose();
         }
-        FreeSurface();
+        _surface.Dispose();
         base.Dispose(disposing);
     }
 }

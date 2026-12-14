@@ -24,7 +24,7 @@ A tiny pixel crab that lives on your Windows desktop. You can drag and throw him
 | Look | **Clawd-style, not a generic crab:** blocky terracotta body, little arms sticking out the sides, two tall dark eyes, four short legs | That's the character he's a fan tribute to. Every pixel is drawn by us at our own resolution; nothing is traced or copied from Anthropic artwork. |
 | Local AI | Any **OpenAI-compatible local server**: Ollama or LM Studio, whichever runs best on the AMD GPU | Lets us swap runtimes without changing the pet. |
 | AI models | Text: ~4B (e.g. Qwen3 4B). Vision: ~3–4B (e.g. Qwen2.5-VL 3B / Gemma 3 4B) | Fits easily in 16 GB VRAM and answers in about 1–2 s. |
-| Claude link | **Claude Code hooks** → a tiny helper that forwards each event to the pet over `127.0.0.1` | Official, live, and works in the desktop Code tab, the terminal and VS Code. |
+| Claude link | **Claude Code hooks** → Windows' own `curl.exe`, run in the background, forwards each event to the pet over `127.0.0.1` | Official, live, and works in the desktop Code tab, the terminal and VS Code. |
 
 Target PC: a recent Windows 11 desktop with an AMD RDNA 4 GPU (16 GB). Building needs the **.NET 10 SDK** (`winget install Microsoft.DotNet.SDK.10`); `global.json` pins it and the repo's `nuget.config` points at nuget.org, so a fresh machine restores without extra setup.
 
@@ -33,7 +33,7 @@ Target PC: a recent Windows 11 desktop with an AMD RDNA 4 GPU (16 GB). Building 
 ```
  ┌──────────── Sensors ────────────┐      ┌──── Claude bridge ────┐
  │ windows · mouse · keyboard      │      │ Claude Code hooks →    │
- │ audio · mic/cam · clipboard     │      │ clawd-hook.exe → HTTP  │
+ │ audio · mic/cam · clipboard     │      │ curl.exe (async) → HTTP│
  │ files · notifications · hardware│      └──────────┬─────────────┘
  │ network · devices · system/time │                 │
  └───────────────┬─────────────────┘                 │
@@ -69,7 +69,7 @@ MiniClawd/
     MiniClawd.Body/         layered window, sprites, animator, physics, drag
     MiniClawd.Brain/        event bus, reactions, priority, mood, cooldowns
     MiniClawd.Sensors/      one class per sensor (Win32 / WinRT)
-    MiniClawd.Claude/       local HTTP listener + clawd-hook helper
+    MiniClawd.Claude/       local HTTP listener, hook parsing, sessions, settings editor
     MiniClawd.Eyes/         UI text reader, screen glance, local AI client
   tests/
     MiniClawd.Brain.Tests/  brain + classifier rules
@@ -135,9 +135,12 @@ MiniClawd/
 
 ### How
 - Add hooks to Claude Code's user settings (`~/.claude/settings.json`). **Shown to you and approved before changing.**
-- Each hook runs `clawd-hook.exe`, which reads the event and sends it to `http://127.0.0.1:<port>`. It gives up after 200 ms, so Claude is never slowed down, even if the pet isn't running.
-- Events used: session start/end, prompt submitted, before/after each tool, notification (waiting for you), stop (done), subagent stop, pre-compact. Exact event names and fields are checked against the current Claude Code docs when building.
-- Model name (Opus / Sonnet / Haiku / Fable): from the session data the hooks provide. Confirmed when building.
+- **Decided in M3:** no `clawd-hook.exe` helper. Each hook runs Windows' own `C:\Windows\System32\curl.exe` directly (exec form with `args`, no shell) with `"async": true`, posting the hook JSON to `http://127.0.0.1:47321/hook`. Async hooks never block Claude, and a failed async hook shows nothing, so a closed pet costs nothing. (An `http` hook type exists, but it can't be async, so a stopped pet would make Claude wait.)
+- The listener answers `204` at once, is loopback only, and reads just `hook_event_name`, `session_id`, `agent_id`, `tool_name`, `model`/`to_model`, `notification_type`, `is_interrupt`. Prompts, tool input and tool output are never read or kept.
+- Events used: SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Notification (permission/input prompts only), Stop, StopFailure, SubagentStart, SubagentStop, PreCompact, PostCompact, PostModelSwitch (checked against the Claude Code hooks docs, Dec 2026).
+- Model name: SessionStart's optional `model`, PostModelSwitch's `to_model`; when neither came, the last `"model":"claude-…"` near the end of the session transcript (nothing else from it is used).
+- Tray → Claude Code → Connect shows the whole new settings file before writing; a one-time backup is kept as `settings.json.before-miniclawd`; Disconnect removes exactly his entries and leaves yours.
+- He follows the session you last sent a prompt in; other running sessions are buddies (max 4), its subagents clones (max 5). A session silent for 30 min is forgotten.
 
 ### Reactions
 | Claude is… | He… |
@@ -156,6 +159,8 @@ MiniClawd/
 
 - **A look per model:** Opus = wizard hat, slow and deliberate; Sonnet = headband, quick and snappy; Haiku and Fable get their own.
 - **Several sessions:** one tiny buddy crab per running session.
+
+**How it's built (M3):** each Claude step is a quick reaction (`Staged = false`): the prop pops in with a puff instead of the fetch-and-put-away staging of idle activities. A step keeps going while more of the same arrives (`ExtendOn` claude.tool.done), a different tool ends it, and after 8 s of quiet it hands over to thinking (`Then`). Editing is a hammer on a nail (no pencil), commands are his laptop, thinking is "..." dots. Buddies and clones are small click-through layered windows (one size smaller) that stand beside him, wait on the ground while he's carried, pop in and shrink away; clones are see-through. Buddies show their session's state (laptop = working, looking up = thinking, waving = waiting, cheering = done).
 - **Limit:** only Claude Code has hooks. For the regular Chat tab or claude.ai he only knows Claude is the active window.
 
 ## 7. Sensors

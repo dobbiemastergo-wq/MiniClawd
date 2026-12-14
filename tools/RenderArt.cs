@@ -65,6 +65,17 @@ ClawdLook[][] rows =
         new(ArmPose.Up, Prop: "headphones", PropDY: -3, LookY: -1),
         new(ArmPose.Down, LegPose.Tuck, Prop: "headphones", Eyes: EyeStyle.Happy),
     ],
+    [
+        // Claude Code: a hat per model, thinking, reading with glasses, hammering, searching, browsing, compacting.
+        new(Hat: "hat.opus"), new(Hat: "hat.sonnet"), new(Hat: "hat.haiku"), new(Hat: "hat.fable"),
+        new(ArmPose.Type1, LegPose.TurnSit, Prop: "laptop.open", LookX: -1, Turned: true, Hat: "hat.sonnet"),
+        new(LookY: -1, LookX: 1, RightArm: ArmPose.Up),
+        new(ArmPose.Lift, LegPose.TurnSit, Prop: "book.side", Extra: "glasses.turn", LookX: -1, Turned: true),
+        new(RightArm: ArmPose.Up, Prop: "hammer.up", Extra: "plank", LookX: 1, LookY: 1),
+        new(RightArm: ArmPose.Out, Prop: "hammer.down", Extra: "plank", LookX: 1, LookY: 1, Eyes: EyeStyle.Closed),
+        new(RightArm: ArmPose.Out, Prop: "magnifier", LookX: 1, Eyes: EyeStyle.Wide),
+        new(Prop: "binoculars", Hat: "hat.opus"),
+    ],
 ];
 var buffer = new uint[clawd.Width * clawd.Height];
 var columns = rows.Max(r => r.Length);
