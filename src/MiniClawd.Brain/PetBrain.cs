@@ -120,6 +120,15 @@ public sealed class PetBrain
         if (Current is null && now >= _boredAt) Bored(now);
     }
 
+    /// <summary>Starts a reaction by name right now, whatever he's doing (the debug window's Do menu).</summary>
+    public bool Force(string name, DateTimeOffset now)
+    {
+        var r = _catalogue.Reactions.FirstOrDefault(r => r.Name == name);
+        if (r is null) return false;
+        Start(r, now, "debug");
+        return true;
+    }
+
     /// <summary>Stops whatever he's doing (e.g. the debug window's Stop button).</summary>
     public void Stop(DateTimeOffset now)
     {

@@ -85,6 +85,8 @@ MiniClawd/
 - **Effects:** sweat drop, hearts, confetti, sparkles, "zzz", thought dots, camera flash, dust puffs on landing.
 - Eyes are a separate layer, so they can follow the cursor during any animation. Eye styles: open, blink, closed, wide, happy (^ ^), dizzy (x x).
 - Arms can differ per side (one-arm wave, sipping coffee). Juggling balls and the yo-yo are drawn in code because they move every frame.
+- **Activities with props are staged**, the way the in-app Clawd opens its laptop (studied from your screen recording; every pixel here is our own): a short wind-up, the prop appears in his raised hand with a puff (the laptop folded, then opening), it goes down beside him, he turns three-quarters and sits to use it, and at the end the same steps run backwards before he does anything else. Props in these scenes are thin side-view drawings next to him rather than blocks in front of him.
+- **Three-quarter view:** a narrower front face, a darker side face, eyes moved forward, one front arm (reach, two typing poses, lifted to his face) and the back legs in the side colour. Drawn facing left and mirrored to face right; he turns toward the side with room for the laptop.
 
 ### Dragging (like the in-app Clawd)
 - Grab anywhere on his body; he follows the cursor exactly.
@@ -118,7 +120,7 @@ MiniClawd/
   - Mood picks *which version* of a reaction plays (e.g. a grumpy celebration is a half-hearted clap).
 - **Combos:** music + fast typing → headbanging while hammering. Claude editing + you idle → he supervises with a hard hat.
 - **Boredom:** when nothing happens, he makes up his own things to do: wander, explore window edges, sit, look around, hop, nap, and idle activities with props: juggling, yo-yo, reading a book, chilling on his laptop, a coffee break, listening to music on headphones, a handheld game, blowing bubbles, stretching. Mood weighs the pick (tired → nap, coffee, reading; energetic → wander, juggle, yo-yo; happy → music, bubbles).
-- **Debug window:** a live list of events and the brain's choices (hidden; open it from the tray). Essential for tuning. It also shows what he's doing and why, has sliders to set his mood, a Stop button, and the poke menu.
+- **Debug window:** a live list of events and the brain's choices (hidden; open it from the tray). Essential for tuning. It also shows what he's doing and why, has sliders to set his mood, a Stop button, the poke menu, and a Do menu that starts any reaction on the spot.
 
 ### How it's built (M2)
 - `PetBrain` in `MiniClawd.Brain` (pure .NET, unit-tested) handles one event at a time on the pet's UI thread; sensors publish on the `EventBus` from any thread and the pet window queues them.

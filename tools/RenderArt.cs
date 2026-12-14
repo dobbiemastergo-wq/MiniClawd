@@ -44,11 +44,26 @@ ClawdLook[][] rows =
         new(ArmPose.Up, Legs: LegPose.Tuck, Eyes: EyeStyle.Closed),
     ],
     [
-        new(ArmPose.Down, LegPose.Tuck, Prop: "book", LookY: 1), new(ArmPose.Down, LegPose.Tuck, Prop: "book2", LookY: 1, LookX: 1),
-        new(ArmPose.Down, LegPose.Tuck, Prop: "laptop", LookY: 1), new(ArmPose.Down, LegPose.Tuck, Prop: "mug", RightArm: ArmPose.Out, LookX: 1),
-        new(ArmPose.Down, LegPose.Tuck, Prop: "mug.sip", RightArm: ArmPose.Up, Eyes: EyeStyle.Closed),
+        // Laptop: wind-up, fetch it folded, open it, put it down, turn, sit and type.
+        new(Eyes: EyeStyle.Blink, LookX: -1),
+        new(ArmPose.Up, RightArm: ArmPose.Out, Prop: "laptop.folded", LookX: -1, LookY: -1),
+        new(ArmPose.Up, RightArm: ArmPose.Out, Prop: "laptop.half", LookX: -1, LookY: -1),
+        new(Prop: "laptop.open", PropDY: 2, LookX: -1),
+        new(ArmPose.Reach, LegPose.TurnStand, Prop: "laptop.open", PropDY: 2, LookX: -1, Turned: true),
+        new(ArmPose.Type1, LegPose.TurnSit, Prop: "laptop.open", LookX: -1, Turned: true),
+        new(ArmPose.Type2, LegPose.TurnSit, Prop: "laptop.open2", LookX: -1, Turned: true),
+        new(ArmPose.Reach, LegPose.TurnSit, Prop: "laptop.open", LookX: -1, LookY: -1, Turned: true),
+        new(ArmPose.Type1, LegPose.TurnSit, Prop: "laptop.open", LookX: -1, Turned: true, Flip: true),
+    ],
+    [
+        new(ArmPose.Lift, LegPose.TurnSit, Prop: "book.side", LookX: -1, Turned: true),
+        new(ArmPose.Lift, LegPose.TurnSit, Prop: "book.side2", LookX: -1, LookY: 1, Turned: true),
+        new(ArmPose.Reach, LegPose.TurnSit, Prop: "mug.side", LookX: -1, Turned: true),
+        new(ArmPose.Lift, LegPose.TurnSit, Prop: "mug.side.sip", Eyes: EyeStyle.Closed, LookX: -1, Turned: true),
+        new(ArmPose.Type1, LegPose.TurnSit, Prop: "game.side", LookX: -1, LookY: 1, Turned: true),
+        new(ArmPose.Type2, LegPose.TurnSit, Prop: "game.side2", LookX: -1, LookY: 1, Turned: true, Flip: true),
+        new(ArmPose.Up, Prop: "headphones", PropDY: -3, LookY: -1),
         new(ArmPose.Down, LegPose.Tuck, Prop: "headphones", Eyes: EyeStyle.Happy),
-        new(ArmPose.Down, LegPose.Tuck, Prop: "game", LookY: 1), new(ArmPose.Down, LegPose.Tuck, Prop: "game2", LookY: 1, Eyes: EyeStyle.Wide),
     ],
 ];
 var buffer = new uint[clawd.Width * clawd.Height];

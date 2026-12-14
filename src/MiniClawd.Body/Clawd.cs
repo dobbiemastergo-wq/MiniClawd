@@ -34,6 +34,9 @@ public sealed class Clawd
     // Swinging legs while he's held or flying: each tip is a pendulum hanging from its hip.
     private const double LegLength = 3, LegGravity = 1400, LegDamping = 2.2;
 
+    /// <summary>Activities he turns three-quarters for, toward a side-view prop.</summary>
+    private static readonly HashSet<string> TurnedMoves = [Moves.Laptop, Moves.Read, Moves.Coffee, Moves.Game];
+
     private static readonly HashSet<string> SittingMoves =
         [Moves.Sit, Moves.Read, Moves.Laptop, Moves.Coffee, Moves.Music, Moves.Game];
 
@@ -65,6 +68,13 @@ public sealed class Clawd
     private double _moveStart, _nextBeat;
     private int _beat;
     private bool _moveDone;
+
+    // Activities with props play in three phases: fetch the prop (intro), use it (loop), put it away (outro).
+    private enum Phase { Intro, Loop, Outro }
+    private Phase _phase = Phase.Loop;
+    private double _phaseStart;
+    private (string Move, string Variant)? _pending;
+    private bool _flip, _popped;
 
     public double X { get; private set; }
     public double Y { get; private set; }
@@ -98,7 +108,7 @@ public sealed class Clawd
     /// <summary>How smooth he needs to be right now: flying and held get the full refresh rate.</summary>
     public Pace Pace =>
         Activity is Activity.Held or Activity.Airborne ? Pace.Motion
-        : Activity is Activity.Walk or Activity.Land || Math.Abs(Angle) > 0.3 || Math.Abs(Squash) > 0.01 ||
+        : Activity is Activity.Walk or Activity.Land || _phase != Phase.Loop || Math.Abs(Angle) > 0.3 || Math.Abs(Squash) > 0.01 ||
           !CalmMoves.Contains(_move) || Particles.Exists(p => p.Kind != ParticleKind.Z) ? Pace.Busy
         : Pace.Calm;
 
@@ -152,9 +162,33 @@ public sealed class Clawd
 
     // ---- Moves (from the brain) -----------------------------------------------------------------
 
-    /// <summary>Start a move (see <see cref="Moves"/>). In the air it starts once he's back on his feet.</summary>
+    /// <summary>
+    /// Start a move (see <see cref="Moves"/>). In the air it starts once he's back on his feet. If he's busy with
+    /// a prop, he puts it away first.
+    /// </summary>
     public void Perform(string move, string variant, double now)
     {
+        if (Activity is Activity.Idle or Activity.Sit && move != _move && OutroLength(_move) > 0)
+        {
+            _pending = (move, variant);
+            if (_phase != Phase.Outro)
+            {
+                _phase = Phase.Outro;
+                _phaseStart = now;
+                _popped = false;
+            }
+            return;
+        }
+        Begin(move, variant, now);
+    }
+
+    private void Begin(string move, string variant, double now)
+    {
+        _pending = null;
+        _phase = IntroLength(move) > 0 ? Phase.Intro : Phase.Loop;
+        _phaseStart = now;
+        _popped = false;
+        _flip = ChooseFlip(move);
         _move = move;
         _variant = variant;
         _moveStart = _nextBeat = now;
@@ -207,9 +241,109 @@ public sealed class Clawd
                 break;
 
             default:
-                Activity = SittingMoves.Contains(_move) ? Activity.Sit : Activity.Idle;
+                Activity = SittingMoves.Contains(_move) && _phase == Phase.Loop ? Activity.Sit : Activity.Idle;
                 break;
         }
+    }
+
+    private static double IntroLength(string move) => move switch
+    {
+        Moves.Laptop => 1.15,
+        Moves.Read or Moves.Coffee or Moves.Game => 0.75,
+        Moves.Music => 0.6,
+        Moves.Bubbles => 0.45,
+        Moves.Juggle or Moves.Yoyo => 0.3,
+        _ => 0,
+    };
+
+    private static double OutroLength(string move) => move switch
+    {
+        Moves.Laptop => 1.1,
+        Moves.Read or Moves.Coffee or Moves.Game => 0.6,
+        Moves.Music => 0.5,
+        Moves.Bubbles => 0.35,
+        Moves.Juggle or Moves.Yoyo => 0.25,
+        _ => 0,
+    };
+
+    /// <summary>Which way he turns: toward the side with room for a prop on the ground, else either way.</summary>
+    private bool ChooseFlip(string move)
+    {
+        if (!TurnedMoves.Contains(move)) return false;
+        if (move == Moves.Laptop && _support is { } s)
+        {
+            var u = (double)Scale;
+            double left = X - s.Left, right = s.Right - X;
+            if (left < 24 * u || right < 24 * u) return right > left;
+        }
+        return _rng.Next(2) == 0;
+    }
+
+    /// <summary>Steps through intro → loop → outro, and sits him down or stands him up between them.</summary>
+    private void UpdatePhase(double now, double u)
+    {
+        var t = now - _phaseStart;
+        switch (_phase)
+        {
+            case Phase.Intro:
+                if (!_popped && t >= PopTime(_move, intro: true))
+                {
+                    _popped = true;
+                    PopProp(u);
+                }
+                if (t < IntroLength(_move)) return;
+                _phase = Phase.Loop;
+                _phaseStart = _moveStart = _nextBeat = now;
+                _beat = 0;
+                if (SittingMoves.Contains(_move)) Activity = Activity.Sit;
+                break;
+
+            case Phase.Outro:
+                if (Activity == Activity.Sit) Activity = Activity.Idle; // stand up first
+                if (!_popped && t >= PopTime(_move, intro: false))
+                {
+                    _popped = true;
+                    PopProp(u);
+                }
+                if (t < OutroLength(_move)) return;
+                var (move, variant) = _pending ?? (Moves.Idle, Variants.Normal);
+                _move = Moves.Idle; // the old activity is over; don't play its outro again
+                Begin(move, variant, now);
+                break;
+        }
+    }
+
+    /// <summary>When the prop appears in (or vanishes from) his hand, with a little puff.</summary>
+    private static double PopTime(string move, bool intro) => (move, intro) switch
+    {
+        (Moves.Laptop, true) => 0.2,
+        (Moves.Laptop, false) => 0.9,
+        (Moves.Read or Moves.Coffee or Moves.Game, true) => 0.2,
+        (Moves.Read or Moves.Coffee or Moves.Game, false) => 0.45,
+        (Moves.Music, true) => 0.2,
+        (Moves.Music, false) => 0.25,
+        (Moves.Bubbles, true) => 0.2,
+        (Moves.Bubbles, false) => 0.15,
+        _ => double.MaxValue,
+    };
+
+    private void PopProp(double u)
+    {
+        var side = _flip ? 1 : -1;
+        var (dx, dy) = _move switch
+        {
+            Moves.Laptop => (side * 13.0, 13.0),
+            Moves.Music => (0.0, 16.0),
+            Moves.Bubbles => (10.0, 16.0),
+            _ => (side * 11.0, 9.0),
+        };
+        for (var i = 0; i < 4; i++)
+            Particles.Add(new Particle
+            {
+                Kind = ParticleKind.Puff,
+                X = X + dx * u + (_rng.NextDouble() * 2 - 1) * 2 * u, Y = Y - dy * u + (_rng.NextDouble() * 2 - 1) * 2 * u,
+                VX = (_rng.NextDouble() * 2 - 1) * 10 * u, VY = (_rng.NextDouble() * 2 - 1) * 10 * u, Life = 0.35,
+            });
     }
 
     private bool PickWalkTarget(Platform support, bool explore, double u)
@@ -231,6 +365,14 @@ public sealed class Clawd
     /// <summary>Per-frame part of a move: beats, hops, particles, sway.</summary>
     private void AnimateMove(double now, double u)
     {
+        UpdatePhase(now, u);
+        if (_phase == Phase.Intro && now - _phaseStart < 0.2) _squashTarget = -0.06; // a little wind-up
+        else if (_move != Moves.Stretch) _squashTarget = 0;
+        if (_phase != Phase.Loop)
+        {
+            _moveAngle = 0;
+            return;
+        }
         var t = now - _moveStart;
         var beatNow = now >= _nextBeat;
         double Beat(double seconds)
@@ -381,6 +523,8 @@ public sealed class Clawd
 
         Activity = Activity.Held;
         _support = null;
+        _phase = Phase.Loop;
+        _pending = null;
         VX = VY = 0;
         Pivot = (cursor.X - X, cursor.Y - Y);
         _grabCursor = (cursor.X, cursor.Y);
@@ -827,7 +971,7 @@ public sealed class Clawd
 
     private void Steam(double u) => Particles.Add(new Particle
     {
-        Kind = ParticleKind.Puff, X = X + 11.5 * u, Y = Y - 9 * u,
+        Kind = ParticleKind.Puff, X = X + (_flip ? 11 : -11) * u, Y = Y - 9 * u,
         VX = (_rng.NextDouble() - 0.5) * 3 * u, VY = -7 * u, Life = 1,
     });
 
@@ -988,6 +1132,7 @@ public sealed class Clawd
 
             case Moves.Juggle:
             {
+                if (_phase != Phase.Loop) return look with { Arms = ArmPose.Up, LookX = 0, LookY = -1 };
                 var frame = (int)(t * 30) % ClawdArt.JuggleFrames;
                 var leftUp = frame % (ClawdArt.JuggleFrames / 3) < 6;
                 return look with
@@ -999,48 +1144,115 @@ public sealed class Clawd
             }
 
             case Moves.Yoyo:
+                if (_phase != Phase.Loop) return look with { LookX = 1, LookY = 1 };
                 return look with
                 {
                     Toy = Toy.Yoyo, Anim = (int)(t * 14) % ClawdArt.YoyoFrames,
                     LookX = 1, LookY = 1, Eyes = blinking ? EyeStyle.Blink : EyeStyle.Open,
                 };
 
-            case Moves.Read:
-                return look with
-                {
-                    Prop = t % 6 > 5.6 ? "book2" : "book",
-                    LookX = (int)(t / 1.5) % 2 == 0 ? -1 : 1, LookY = 1,
-                };
-
-            case Moves.Laptop:
-                var typing = t % 7 < 5;
-                return look with
-                {
-                    Prop = "laptop", LookX = typing ? 0 : cursorX, LookY = typing ? 1 : 0,
-                    Arms = typing && (int)(t / 0.18) % 2 == 0 ? ArmPose.Out : ArmPose.Down,
-                    RightArm = typing && (int)(t / 0.18) % 2 == 1 ? ArmPose.Out : ArmPose.Down,
-                };
-
-            case Moves.Coffee:
-                return Sipping(t)
-                    ? look with { Prop = "mug.sip", RightArm = ArmPose.Up, Eyes = EyeStyle.Closed }
-                    : look with { Prop = "mug", RightArm = ArmPose.Out, LookX = 1 };
+            case Moves.Laptop or Moves.Read or Moves.Coffee or Moves.Game:
+                return TurnedPose(look, now, blinking) with { Flip = _flip };
 
             case Moves.Music:
+            {
+                var pt = now - _phaseStart;
+                if (_phase == Phase.Intro)
+                    return pt < 0.2 ? look with { LookY = -1 }
+                        : look with { Arms = ArmPose.Up, Prop = "headphones", PropDY = pt < 0.45 ? -3 : 0, LookY = -1 };
+                if (_phase == Phase.Outro)
+                    return pt < 0.25 ? look with { Arms = ArmPose.Up, Prop = "headphones", PropDY = -3, LookY = -1 } : look;
                 return look with { Prop = "headphones", Eyes = EyeStyle.Happy };
-
-            case Moves.Game:
-                return look with
-                {
-                    Prop = (int)(t / 0.3) % 2 == 0 ? "game" : "game2",
-                    LookX = 0, LookY = 1, Eyes = Math.Abs(Squash) > 0.05 ? EyeStyle.Wide : look.Eyes,
-                };
+            }
 
             case Moves.Bubbles:
+            {
+                var pt = now - _phaseStart;
+                if (_phase == Phase.Intro && pt < 0.2) return look with { LookX = 1 };
+                if (_phase == Phase.Outro && pt >= 0.15) return look with { LookX = 1 };
                 return look with { Prop = "wand", RightArm = ArmPose.Up, LookX = 1, LookY = -1 };
+            }
 
             default:
                 return look;
+        }
+    }
+
+    /// <summary>
+    /// The turned activities, all drawn facing left (the frame is mirrored to face right):
+    /// fetch the prop (front view, held up), turn three-quarters, sit and use it; then the same in reverse.
+    /// </summary>
+    private ClawdLook TurnedPose(ClawdLook look, double now, bool blinking)
+    {
+        var pt = now - _phaseStart;
+        var front = look with { Turned = false, LookX = -1, LookY = 0, RightArm = null };
+        var turnedStand = look with { Turned = true, Legs = LegPose.TurnStand, LookX = -1, LookY = 0, RightArm = null };
+        var turnedSit = turnedStand with { Legs = LegPose.TurnSit };
+
+        if (_move == Moves.Laptop)
+        {
+            ClawdLook Fetch(int step) => step switch
+            {
+                0 => front with { Arms = ArmPose.Out, Eyes = EyeStyle.Blink },
+                1 => front with { Arms = ArmPose.Up, RightArm = ArmPose.Out, Prop = "laptop.folded", LookY = -1 },
+                2 => front with { Arms = ArmPose.Up, RightArm = ArmPose.Out, Prop = "laptop.half", LookY = -1 },
+                3 => front with { Arms = ArmPose.Out, Prop = "laptop.open", PropDY = 2 },
+                _ => turnedStand with { Arms = ArmPose.Reach, Prop = "laptop.open", PropDY = 2 },
+            };
+            if (_phase == Phase.Intro) return Fetch(pt < 0.2 ? 0 : pt < 0.45 ? 1 : pt < 0.7 ? 2 : pt < 0.95 ? 3 : 4);
+            if (_phase == Phase.Outro)
+                return pt < 0.2 ? Fetch(4) : pt < 0.45 ? Fetch(3) : pt < 0.7 ? Fetch(2) : pt < 0.9 ? Fetch(1) : front with { Arms = ArmPose.Out };
+
+            // Typing in bursts, with a pause now and then to think.
+            var t = now - _moveStart;
+            var typing = t % 7 < 5.5;
+            var screen = (int)(t / 0.4) % 2 == 0 ? "laptop.open" : "laptop.open2";
+            return turnedSit with
+            {
+                Prop = screen,
+                Arms = !typing ? ArmPose.Reach : (int)(t / 0.15) % 2 == 0 ? ArmPose.Type1 : ArmPose.Type2,
+                LookY = typing ? 0 : -1,
+                Eyes = blinking ? EyeStyle.Blink : EyeStyle.Open,
+            };
+        }
+
+        // Book, mug or game: held in his hand the whole time.
+        var (prop, holding) = _move switch
+        {
+            Moves.Read => ("book.side", ArmPose.Lift),
+            Moves.Coffee => ("mug.side", ArmPose.Reach),
+            _ => ("game.side", ArmPose.Type1),
+        };
+        if (_phase == Phase.Intro)
+            return pt < 0.2 ? front with { Eyes = EyeStyle.Blink }
+                : pt < 0.45 ? front with { Arms = _move == Moves.Read ? ArmPose.Up : ArmPose.Out, RightArm = ArmPose.Out, Prop = prop }
+                : turnedStand with { Arms = holding, Prop = prop };
+        if (_phase == Phase.Outro)
+            return pt < 0.25 ? turnedStand with { Arms = holding, Prop = prop }
+                : pt < 0.45 ? front with { Arms = _move == Moves.Read ? ArmPose.Up : ArmPose.Out, RightArm = ArmPose.Out, Prop = prop }
+                : front;
+
+        var lt = now - _moveStart;
+        var eyes = blinking ? EyeStyle.Blink : EyeStyle.Open;
+        switch (_move)
+        {
+            case Moves.Read:
+                return turnedSit with
+                {
+                    Arms = ArmPose.Lift, Prop = lt % 6 > 5.5 ? "book.side2" : "book.side",
+                    LookY = (int)(lt / 1.2) % 2, Eyes = eyes,
+                };
+            case Moves.Coffee:
+                return Sipping(lt)
+                    ? turnedSit with { Arms = ArmPose.Lift, Prop = "mug.side.sip", Eyes = EyeStyle.Closed }
+                    : turnedSit with { Arms = ArmPose.Reach, Prop = "mug.side", Eyes = eyes };
+            default:
+                return turnedSit with
+                {
+                    Arms = (int)(lt / 0.25) % 3 == 0 ? ArmPose.Type2 : ArmPose.Type1,
+                    Prop = (int)(lt / 0.3) % 2 == 0 ? "game.side" : "game.side2",
+                    LookY = 1, Eyes = Math.Abs(Squash) > 0.05 ? EyeStyle.Wide : eyes,
+                };
         }
     }
 }

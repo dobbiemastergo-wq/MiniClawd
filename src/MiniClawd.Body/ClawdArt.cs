@@ -1,8 +1,10 @@
 namespace MiniClawd.Body;
 
-public enum ArmPose { Out, Up, Down }
+/// <summary>Out, Up, Down: both arms (front view). Reach, Type1, Type2, Lift: the front arm when he's turned.</summary>
+public enum ArmPose { Out, Up, Down, Reach, Type1, Type2, Lift }
 
-public enum LegPose { Stand, Walk1, Walk2, Dangle1, Dangle2, Tuck, Splay }
+/// <summary>TurnStand and TurnSit are for when he's turned three-quarters.</summary>
+public enum LegPose { Stand, Walk1, Walk2, Dangle1, Dangle2, Tuck, Splay, TurnStand, TurnSit }
 
 public enum EyeStyle { Open, Blink, Closed, Wide, Happy, Dizzy }
 
@@ -23,6 +25,8 @@ public readonly record struct LegTips(LegTip A, LegTip B, LegTip C, LegTip D)
 /// <paramref name="RightArm"/> overrides the right arm (his left side on screen is <paramref name="Arms"/>).
 /// <paramref name="Prop"/> is a part from <c>art/sprites/props.txt</c>; <paramref name="Anim"/> is the toy's frame.
 /// <paramref name="Tips"/>, when set, draws free-swinging legs instead of <paramref name="Legs"/>.
+/// <paramref name="Turned"/> draws him three-quarters to the left; <paramref name="Flip"/> mirrors the whole frame
+/// (props too) so he faces right. <paramref name="PropDY"/> moves the prop down (ground props while he stands).
 /// </summary>
 public readonly record struct ClawdLook(
     ArmPose Arms = ArmPose.Out,
@@ -34,7 +38,10 @@ public readonly record struct ClawdLook(
     string? Prop = null,
     Toy Toy = Toy.None,
     int Anim = 0,
-    LegTips? Tips = null);
+    LegTips? Tips = null,
+    bool Turned = false,
+    bool Flip = false,
+    int PropDY = 0);
 
 /// <summary>
 /// The Clawd part sheet (<c>art/sprites/clawd.txt</c>), his props (<c>art/sprites/props.txt</c>) and the code
@@ -48,6 +55,7 @@ public sealed class ClawdArt
 
     // Eye columns and rows on the sheet (see clawd.txt: body spans columns 3-18, rows 3-12).
     private const int LeftEyeX = 6, RightEyeX = 15, EyeTop = 6, MiddleX = 11;
+    private const int TurnedLeftEyeX = 6, TurnedRightEyeX = 12;
 
     public const int JuggleFrames = 48, YoyoFrames = 16;
 
@@ -70,7 +78,7 @@ public sealed class ClawdArt
 
     /// <summary>Where his feet touch the ground, in frame pixels (bottom centre of the standing legs).</summary>
     public static (double X, double Y) Feet(LegPose legs) =>
-        (MiddleX + PadX, (legs is LegPose.Tuck or LegPose.Splay ? 14 : 16) + PadTop);
+        (MiddleX + PadX, (legs is LegPose.Tuck or LegPose.Splay or LegPose.TurnSit ? 14 : 16) + PadTop);
 
     private ClawdArt(int width, int height, Dictionary<string, (int, int, uint)[]> parts,
         Dictionary<string, (int, int, uint)[]> props, Palette palette)
@@ -175,15 +183,30 @@ public sealed class ClawdArt
     public void Compose(ClawdLook look, uint[] argb)
     {
         Array.Clear(argb);
-        Draw(_parts["body"], argb);
-        if (look.RightArm is { } right && right != look.Arms)
+        if (look.Turned) ComposeTurned(look, argb);
+        else ComposeFront(look, argb);
+
+        if (look.Prop is { } prop && _props.TryGetValue(prop, out var pixels)) Draw(pixels, argb, dy: look.PropDY);
+        switch (look.Toy)
         {
-            Draw(_parts[ArmPart(look.Arms)], argb, x => x < MiddleX);
-            Draw(_parts[ArmPart(right)], argb, x => x >= MiddleX);
+            case Toy.Juggle: DrawJuggling(look.Anim, argb); break;
+            case Toy.Yoyo: DrawYoyo(look.Anim, argb); break;
+        }
+        if (look.Flip) Mirror(argb);
+    }
+
+    private void ComposeFront(ClawdLook look, uint[] argb)
+    {
+        Draw(_parts["body"], argb);
+        var arms = FrontArms(look.Arms);
+        if (look.RightArm is { } right && FrontArms(right) != arms)
+        {
+            Draw(_parts[ArmPart(arms)], argb, x => x < MiddleX);
+            Draw(_parts[ArmPart(FrontArms(right))], argb, x => x >= MiddleX);
         }
         else
         {
-            Draw(_parts[ArmPart(look.Arms)], argb);
+            Draw(_parts[ArmPart(arms)], argb);
         }
         if (look.Tips is { } tips) DrawSwingingLegs(tips, argb);
         else Draw(_parts[look.Legs switch
@@ -192,19 +215,34 @@ public sealed class ClawdArt
             LegPose.Walk2 => "legs.walk2",
             LegPose.Dangle1 => "legs.dangle1",
             LegPose.Dangle2 => "legs.dangle2",
-            LegPose.Tuck => "legs.tuck",
+            LegPose.Tuck or LegPose.TurnSit => "legs.tuck",
             LegPose.Splay => "legs.splay",
             _ => "legs.stand",
         }], argb);
+        DrawEyes(look, argb, LeftEyeX, RightEyeX);
+    }
 
-        DrawEyes(look, argb);
-
-        if (look.Prop is { } prop && _props.TryGetValue(prop, out var pixels)) Draw(pixels, argb);
-        switch (look.Toy)
+    private void ComposeTurned(ClawdLook look, uint[] argb)
+    {
+        Draw(_parts["body.turn"], argb);
+        Draw(_parts[look.Arms switch
         {
-            case Toy.Juggle: DrawJuggling(look.Anim, argb); break;
-            case Toy.Yoyo: DrawYoyo(look.Anim, argb); break;
-        }
+            ArmPose.Type1 => "arm.type1",
+            ArmPose.Type2 => "arm.type2",
+            ArmPose.Lift or ArmPose.Up => "arm.lift",
+            _ => "arm.reach",
+        }], argb);
+        Draw(_parts[look.Legs is LegPose.TurnSit or LegPose.Tuck ? "legs.turn.sit" : "legs.turn"], argb);
+        DrawEyes(look, argb, TurnedLeftEyeX, TurnedRightEyeX);
+    }
+
+    /// <summary>Front-arm poses only exist turned; facing you they read as arms out.</summary>
+    private static ArmPose FrontArms(ArmPose pose) =>
+        pose is ArmPose.Out or ArmPose.Up or ArmPose.Down ? pose : ArmPose.Out;
+
+    private void Mirror(uint[] argb)
+    {
+        for (var y = 0; y < Height; y++) Array.Reverse(argb, y * Width, Width);
     }
 
     private static string ArmPart(ArmPose pose) => pose switch
@@ -214,11 +252,12 @@ public sealed class ClawdArt
         _ => "arms.out",
     };
 
-    private void DrawEyes(ClawdLook look, uint[] argb)
+    private void DrawEyes(ClawdLook look, uint[] argb, int leftEyeX, int rightEyeX)
     {
         var dx = Math.Clamp(look.LookX, -1, 1);
         var dy = Math.Clamp(look.LookY, -1, 1);
-        foreach (var eyeX in (ReadOnlySpan<int>)[LeftEyeX, RightEyeX])
+        var middle = (leftEyeX + rightEyeX) / 2.0;
+        foreach (var eyeX in (ReadOnlySpan<int>)[leftEyeX, rightEyeX])
         {
             var x = eyeX + dx;
             var y = EyeTop + dy;
@@ -232,7 +271,7 @@ public sealed class ClawdArt
                     break;
                 case EyeStyle.Closed:
                     // A flat line, widened towards the outside of the face so the pair stays symmetric.
-                    Dot(eyeX, EyeTop + 1, argb); Dot(eyeX < MiddleX ? eyeX - 1 : eyeX + 1, EyeTop + 1, argb);
+                    Dot(eyeX, EyeTop + 1, argb); Dot(eyeX < middle ? eyeX - 1 : eyeX + 1, EyeTop + 1, argb);
                     break;
                 case EyeStyle.Wide:
                     Dot(x, y - 1, argb); Dot(x, y, argb); Dot(x, y + 1, argb);
@@ -291,10 +330,10 @@ public sealed class ClawdArt
         Block(20, 10 + length, 2, 2, _balls[2], argb);
     }
 
-    private void Draw((int X, int Y, uint Argb)[] pixels, uint[] argb, Func<int, bool>? columns = null)
+    private void Draw((int X, int Y, uint Argb)[] pixels, uint[] argb, Func<int, bool>? columns = null, int dy = 0)
     {
         foreach (var (x, y, c) in pixels)
-            if (columns is null || columns(x)) Put(x, y, c, argb);
+            if (columns is null || columns(x)) Put(x, y + dy, c, argb);
     }
 
     private void Block(int x, int y, int w, int h, uint colour, uint[] argb)

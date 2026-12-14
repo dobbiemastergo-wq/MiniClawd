@@ -16,6 +16,7 @@ internal sealed class DebugWindow : Form
         View = View.Details, FullRowSelect = true, Dock = DockStyle.Fill, HeaderStyle = ColumnHeaderStyle.Nonclickable,
     };
     private readonly ComboBox _eventType = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
+    private readonly ComboBox _reaction = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox _follow = new() { Text = "Follow", Checked = true, AutoSize = true };
     private readonly (TrackBar Bar, Label Value, Action<double> Set, Func<double> Get)[] _mood;
     private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 250 };
@@ -84,6 +85,21 @@ internal sealed class DebugWindow : Form
         pokeRow.Controls.Add(fire, 1, 0);
         var pokeBox = Group("Poke: fire a fake event", pokeRow);
 
+        // ---- Do ----
+        _reaction.Items.AddRange([.. brain.Catalogue.Reactions.Select(r => r.Name)]);
+        _reaction.SelectedItem = "on his laptop";
+        var doIt = new Button { Text = "Do it", AutoSize = true };
+        doIt.Click += (_, _) =>
+        {
+            if (_reaction.SelectedItem is string name) _brain.Force(name, DateTimeOffset.Now);
+        };
+        var doRow = Row(2);
+        doRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        doRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        doRow.Controls.Add(_reaction, 0, 0);
+        doRow.Controls.Add(doIt, 1, 0);
+        var doBox = Group("Do: start any reaction now", doRow);
+
         // ---- Diary ----
         _diary.Columns.Add("Time", 80);
         _diary.Columns.Add("", 70);
@@ -101,6 +117,7 @@ internal sealed class DebugWindow : Form
         top.Controls.Add(nowBox);
         top.Controls.Add(moodBox);
         top.Controls.Add(pokeBox);
+        top.Controls.Add(doBox);
 
         Controls.Add(diaryPanel);
         Controls.Add(top);

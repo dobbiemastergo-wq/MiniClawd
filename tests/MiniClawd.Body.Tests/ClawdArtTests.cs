@@ -10,7 +10,8 @@ public class ClawdArtTests
     public void Sheet_has_every_part_the_code_uses()
     {
         string[] needed = ["body", "arms.out", "arms.up", "arms.down", "legs.stand", "legs.walk1", "legs.walk2",
-            "legs.dangle1", "legs.dangle2", "legs.tuck", "legs.splay"];
+            "legs.dangle1", "legs.dangle2", "legs.tuck", "legs.splay",
+            "body.turn", "arm.reach", "arm.type1", "arm.type2", "arm.lift", "legs.turn", "legs.turn.sit"];
         Assert.All(needed, n => Assert.Contains(n, _art.PartNames));
     }
 
@@ -47,7 +48,8 @@ public class ClawdArtTests
     [Fact]
     public void Props_sheet_has_every_prop_the_code_uses()
     {
-        string[] needed = ["book", "book2", "laptop", "mug", "mug.sip", "headphones", "game", "game2", "wand"];
+        string[] needed = ["laptop.folded", "laptop.half", "laptop.open", "laptop.open2", "book.side", "book.side2",
+            "mug.side", "mug.side.sip", "game.side", "game.side2", "headphones", "wand"];
         Assert.All(needed, n => Assert.Contains(n, _art.PropNames));
     }
 
@@ -100,6 +102,30 @@ public class ClawdArtTests
         var tipY = ClawdArt.HipRow + ClawdArt.PadTop + 2;
         Assert.NotEqual(0u, px[tipY * _art.Width + hipX + 3]);
         Assert.True(feetX > hipX);
+    }
+
+    [Fact]
+    public void Facing_right_is_the_mirror_of_facing_left()
+    {
+        var left = new uint[_art.Width * _art.Height];
+        var right = new uint[_art.Width * _art.Height];
+        var look = new ClawdLook(ArmPose.Type1, LegPose.TurnSit, Prop: "laptop.open", LookX: -1, Turned: true);
+        _art.Compose(look, left);
+        _art.Compose(look with { Flip = true }, right);
+        for (var y = 0; y < _art.Height; y++)
+            for (var x = 0; x < _art.Width; x++)
+                Assert.Equal(left[y * _art.Width + x], right[y * _art.Width + _art.Width - 1 - x]);
+    }
+
+    [Fact]
+    public void Turned_he_still_shows_both_eyes()
+    {
+        var px = new uint[_art.Width * _art.Height];
+        _art.Compose(new ClawdLook(ArmPose.Reach, LegPose.TurnStand, LookX: -1, Turned: true), px);
+        var eye = Art.Palette['k'];
+        var row = 6 + ClawdArt.PadTop - 0;
+        var eyes = Enumerable.Range(0, _art.Width).Count(x => px[row * _art.Width + x] == eye);
+        Assert.Equal(2, eyes);
     }
 
     [Fact]
