@@ -66,6 +66,7 @@ public sealed class Clawd
     // The move the brain asked for (see Moves) and how far into it he is.
     private string _move = Moves.Idle, _variant = Variants.Normal;
     private double _moveStart, _nextBeat;
+    private double _musicAt = double.MinValue, _musicPeriod = 0.5;
     private int _beat;
     private bool _moveDone;
 
@@ -122,6 +123,17 @@ public sealed class Clawd
         : Pace.Calm;
 
     public void Attach(nint self) => _self = self;
+
+    /// <summary>A beat in the music that's playing: dancing and listening moves land on it.</summary>
+    public void MusicBeat(double now, double bpm)
+    {
+        if (bpm is < 50 or > 200) return;
+        _musicAt = now;
+        _musicPeriod = 60 / bpm;
+        if (_move is Moves.Dance or Moves.Headbang && _phase == Phase.Loop) _nextBeat = now;
+    }
+
+    private bool OnTheBeat(double now) => now - _musicAt < 2.5;
 
     /// <summary>Drop him in from above the bottom-right of the main screen.</summary>
     public void Spawn()
@@ -435,7 +447,9 @@ public sealed class Clawd
                 if (beatNow)
                 {
                     _squashVelocity -= 1.5;
-                    Beat(_variant switch { Variants.Happy => 0.33, Variants.Sleepy => 0.6, _ => 0.4 });
+                    // With music, the next beat comes with the music (a bit late if a beat goes unheard).
+                    Beat(OnTheBeat(now) ? _musicPeriod * 1.25
+                        : _variant switch { Variants.Happy => 0.33, Variants.Sleepy => 0.6, _ => 0.4 });
                 }
                 break;
 
@@ -444,7 +458,7 @@ public sealed class Clawd
                 if (beatNow)
                 {
                     if (_beat % 2 == 0) _squashVelocity -= 2;
-                    Beat(0.25);
+                    Beat(OnTheBeat(now) ? _musicPeriod / 2 : 0.25);
                 }
                 break;
 
@@ -500,7 +514,10 @@ public sealed class Clawd
                 break;
 
             case Moves.Music:
-                _moveAngle = Math.Sin(t * Math.PI * 2 / 0.9) * 5;
+                // Nodding along to the beat if there is one, swaying otherwise.
+                _moveAngle = OnTheBeat(now)
+                    ? Math.Sin(Math.Min(1, (now - _musicAt) / _musicPeriod) * Math.PI) * 4
+                    : Math.Sin(t * Math.PI * 2 / 0.9) * 5;
                 if (beatNow)
                 {
                     Note(u);

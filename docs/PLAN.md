@@ -177,9 +177,11 @@ MiniClawd/
 | Keyboard | typing speed, Enter, Backspace spam, Caps Lock, Ctrl+C/V/Z/S, screenshots | `WH_KEYBOARD_LL`, **counts and shortcuts only, keys never stored** |
 | Clipboard | copied text / image / files (type only) | `AddClipboardFormatListener` |
 | Files | new downloads, desktop changes, Recycle Bin filled/emptied | `FileSystemWatcher`, `SHQueryRecycleBin` |
-| Notifications | a Windows notification arrives | `UserNotificationListener` (needs a one-time permission; may need app identity: **risk**, fallback: detect toast windows) |
+| Notifications | a Windows notification arrives | the shell un-hiding its notification window (see M5 below) |
 | Sound | live level + **beat detection**, volume, mute | WASAPI loopback (NAudio), endpoint volume |
 | Mic / camera | in use → he hides | CapabilityAccessManager consent store |
+
+**How it's built (M5):** sound uses NAudio (MIT), the project's first outside package. A peak meter on the default speakers is read once a second; only while something is audible does he listen in (WASAPI loopback, analysed on the fly, never recorded) and he stops 10 s after it goes quiet, and whenever something is full screen. `BeatDetector` (pure, tested): bass energy (below ~150 Hz) jumping 1.45× over its last second is a kick; five or more kicks at an even pace (60–200 bpm, folded below 160) make `audio.beat` with the tempo; sound for 1.5 s is `audio.playing`, quiet for 3 s `audio.stopped`. He wears headphones and nods on the beat while music plays (listening), breaks into a dance on the beat now and then (at most 25 s, every 2 min), and covers up when the volume jumps above 80%. Volume and mute come from endpoint-volume callbacks. Mic and camera: the consent store is read once a second (only "in use" and the app's name). Clipboard: `GetClipboardSequenceNumber` 4×/s and which formats it holds (text, image, files); contents are never opened. Downloads and desktop: `FileSystemWatcher`, finished files only (no `.crdownload`/`.part`/temp), the kind from the extension; names are dropped at once. Recycle Bin: `SHQueryRecycleBin` every 2 s (filled, emptied). **Notifications, decided in M5:** `UserNotificationListener` does work without packaging, but its change event doesn't, and polling it costs ~20 ms of CPU each time (1% at every 2 s), so instead he watches the shell (ShellExperienceHost) un-hide its notification window, and checks 0.4 s later that it's small and didn't take the focus (the notification centre and quick settings live in the same app). No notification content is read.
 | CPU / GPU / RAM | load, memory pressure | performance counters (incl. "GPU Engine") |
 | GPU temperature | heat | AMD ADLX SDK if it works without admin, else skipped (**risk**) |
 | Network | disconnect / reconnect, big downloads | `NetworkChange`, interface byte counters |
@@ -263,7 +265,7 @@ Each one ends with something you can run and play with.
 | Risk | Plan |
 |---|---|
 | Anti-cheat dislikes global input hooks | Remove the hooks completely while a fullscreen game runs. |
-| Notification listener needs an app identity | Try sparse packaging; fallback: detect notification windows appearing. |
+| Notification listener needs an app identity | It doesn't, but it can only be polled (too costly). Decided: detect the notification window appearing. |
 | GPU temperature needs admin or vendor SDK | Try AMD ADLX; skip the feature if it needs admin. |
 | No public virtual-desktop event | Infer from window changes; accept the occasional miss. |
 | Local AI support on AMD (RDNA 4) varies per runtime | Test Ollama and LM Studio (Vulkan) early in milestone 7, keep whichever works. |

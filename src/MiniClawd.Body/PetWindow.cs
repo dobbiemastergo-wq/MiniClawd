@@ -192,7 +192,13 @@ public sealed class PetWindow : Form
     /// <summary>Hands queued events to the brain, lets it think, and starts any new move it picked.</summary>
     private void Think(double now)
     {
-        while (_events.TryDequeue(out var e)) _brain.Handle(e);
+        while (_events.TryDequeue(out var e))
+        {
+            _brain.Handle(e);
+            if (e.Type == "audio.beat" && e.Data?.GetValueOrDefault("bpm") is { } bpm
+                && double.TryParse(bpm, System.Globalization.CultureInfo.InvariantCulture, out var perMinute))
+                _clawd.MusicBeat(now, perMinute);
+        }
         _brain.Tick(DateTimeOffset.Now);
 
         var choice = _brain.Current;
