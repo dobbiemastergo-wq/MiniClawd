@@ -7,13 +7,14 @@
     <AssemblyName>MiniClawd</AssemblyName>
     <RootNamespace>MiniClawd.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <!-- Always x64 Windows, so a plain `dotnet restore` covers the self-contained Release build too. -->
+    <!-- Mini Clawd targets x64 Windows only. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationIcon>..\..\art\MiniClawd.ico</ApplicationIcon>
   </PropertyGroup>
 
-  <!-- Release build: one self-contained MiniClawd.exe (dotnet publish -c Release -r win-x64). -->
-  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+  <!-- Publishing in Release gives one self-contained MiniClawd.exe. Only applied during dotnet publish,
+       so a normal build/restore never needs the runtime packs. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(_IsPublishing)' == 'true'">
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
