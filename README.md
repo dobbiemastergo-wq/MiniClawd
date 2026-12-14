@@ -12,7 +12,7 @@ Early days. See [docs/PLAN.md](docs/PLAN.md) for the full plan and the [issues](
 |---|---|---|
 | 0 | Setup: solution, CI, tray icon | ✅ |
 | 1 | Body: sprites, idle animations, dragging, throwing, riding windows | ✅ |
-| 2 | Brain: events, reactions, mood, debug window | |
+| 2 | Brain: events, reactions, mood, debug window | ✅ |
 | 3 | Claude Code reactions via hooks | |
 | 4–6 | Sensors: windows, input, sound, devices, hardware, time | |
 | 7 | AI eyes: a small local model that labels what's on screen | |
@@ -28,11 +28,12 @@ Download `MiniClawd.exe` from [Releases](../../releases) and run it. It's unsign
 
 Things to try:
 
-- **Grab him** anywhere on his body and move him around: he follows the cursor, wiggles his legs and tilts as you swing him.
+- **Grab him** anywhere on his body and move him around: he follows the cursor, his legs swing freely and he tilts as you swing him.
 - **Throw him**: let go while moving. He flies, bounces off screen edges and lands with a squash.
-- **Poke him**: a quick click makes him hop.
+- **Poke him**: a quick click makes him hop. Poke him a lot and he gets grumpy.
 - **Windows are platforms**: he stands on the top edges of your windows, rides along when you move one, and falls when it closes or minimises.
-- **Leave him alone**: he walks, sits, looks around and falls asleep after a couple of minutes.
+- **Leave him alone**: he finds things to do: wander, explore window edges, juggle, play with a yo-yo, read, work on his laptop, have a coffee, listen to music, play a handheld game, blow bubbles, stretch, nap. When you're away for two minutes he falls asleep.
+- **Peek inside his head**: tray icon → **Debug window** shows what he's doing and why, his mood (drag the sliders to change it), a live diary of events and decisions, a poke menu to fire any event (try `claude.done`, `audio.beat`, `claude.error`) and a Do menu to start any reaction.
 - **Right-click him** (or the tray icon) for size, "Bring him back" and Quit. He hides while a full-screen game or video is running.
 
 ## Build it
