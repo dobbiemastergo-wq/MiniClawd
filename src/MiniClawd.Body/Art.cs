@@ -14,6 +14,19 @@ public static class Art
 
     public static PixelSprite Sprite(string name) => PixelSprite.Parse(ReadText($"sprites.{name}.txt"), Palette);
 
+    /// <summary>Raw text of an embedded art file, e.g. <c>sprites.clawd.txt</c>.</summary>
+    public static string Text(string relative) => ReadText(relative);
+
+    /// <summary>A bitmap from raw ARGB pixels, scaled up by a whole number with crisp edges.</summary>
+    public static Bitmap ToBitmap(uint[] argb, int width, int height, int scale)
+    {
+        var bmp = new Bitmap(width * scale, height * scale, PixelFormat.Format32bppArgb);
+        for (var y = 0; y < height * scale; y++)
+            for (var x = 0; x < width * scale; x++)
+                bmp.SetPixel(x, y, Color.FromArgb(unchecked((int)argb[y / scale * width + x / scale])));
+        return bmp;
+    }
+
     /// <summary>
     /// The app icon at <paramref name="size"/> px: picks whichever icon sprite fills the square best
     /// at a whole-number scale (the 16 px drawing for 16/32/48, the 10 px one for 20/24/40).

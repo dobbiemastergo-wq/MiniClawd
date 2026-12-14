@@ -8,6 +8,7 @@
     <Project Path="src/MiniClawd.Sensors/MiniClawd.Sensors.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MiniClawd.Body.Tests/MiniClawd.Body.Tests.csproj" />
     <Project Path="tests/MiniClawd.Brain.Tests/MiniClawd.Brain.Tests.csproj" />
   </Folder>
 </Solution>

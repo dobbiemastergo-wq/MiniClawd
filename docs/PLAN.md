@@ -79,7 +79,7 @@ MiniClawd/
 ## 4. The body
 
 ### Sprites and animation
-- Base body is about 16×12 pixels, scaled up 4–6× (size adjustable).
+- Canvas 22×18 sprite pixels (body 16×10), drawn as a part sheet in `art/sprites/clawd.txt`: body, arm poses (out, up, down) and leg poses (stand, walk, dangle, tuck, splay) are layered per frame. Scaled by a whole number: Small/Medium/Large = 2/3/4 screen pixels per sprite pixel at 100% display scaling, times the monitor's DPI.
 - **Animation states:** idle, blink, look around, hop, walk, run, sit, sleep, held (dangling), falling, land/squish, dance, panic, celebrate, typing, peek.
 - **Prop layers:** headphones, sunglasses, hard hat, reading glasses, magnifying glass, binoculars, pencil/hammer, mini terminal, popcorn, coffee, pajama cap, wizard hat (Opus), headband (Sonnet), etc.
 - **Effects:** sweat drop, hearts, confetti, sparkles, "zzz", thought dots, camera flash, dust puffs on landing.
@@ -90,17 +90,21 @@ MiniClawd/
 - While held: legs wiggle and he tilts toward the direction of movement.
 - On release: falls, lands on whatever is under him, squishes and shakes off.
 - **Throwing:** the release speed comes from the last ~100 ms of drag; he flies and bounces off screen edges.
-- Before building, compare closely against the in-app Clawd (look at it on screen, with your OK) to match the feel.
+- The in-app Clawd can't be studied with screenshots: the Claude app never lets Claude capture or control its own window. The drag feel is tuned from your feedback instead: the grab point stays exactly under the cursor, he swings around it on an under-damped spring (so he overshoots and wobbles a little), legs kick, arms go up, eyes go wide. A click without moving is a "poke": a startled little hop.
 
 ### Physics and the world
 - Gravity, velocity, bounce and friction.
 - **Platforms:** the top edges of visible windows (only the parts not covered by other windows), the taskbar and the screen edges.
 - Multi-monitor and per-monitor DPI support.
 - If the window under him moves he rides along; if it closes or minimizes he falls.
+- Only normal app windows count (what Alt-Tab shows): tool windows, overlays (click-through), cloaked windows (other virtual desktops) and edges too close to a monitor's top (maximized windows) are skipped.
+- Until the brain lands (M2), the body runs a simple idle life of its own: idle, blink, look at the cursor when it's near, walk (sometimes off the edge), sit, hop, sleep after 2 minutes without input (with floating z's).
 
 ### Performance budget
 - 30 fps while active, 10 fps while asleep or idle, 0 fps while hidden.
 - Idle CPU under 1%, RAM ~60–100 MB (not counting the AI).
+- Frames are only drawn when something changed; identical idle frames are skipped. Dragging redraws on mouse movement, capped at ~120 fps.
+- Hidden (0 fps) whenever Windows reports a full-screen app (game, video, presentation); full game handling with input hooks is M4.
 
 ## 5. The brain
 

@@ -1,4 +1,4 @@
-﻿// Renders every sprite in art/ to PNG previews and rebuilds art/MiniClawd.ico (the .exe icon).
+// Renders sprite previews to PNG and rebuilds art/MiniClawd.ico (the .exe icon).
 // Usage (from the repo root):  dotnet run tools/RenderArt.cs -- <preview-folder>
 #:property TargetFramework=net10.0-windows
 #:property UseWindowsForms=true
@@ -10,18 +10,40 @@ using MiniClawd.Body;
 
 var outDir = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "MiniClawdArt");
 Directory.CreateDirectory(outDir);
+const int scale = 12;
 
-var spriteDir = Path.Combine("art", "sprites");
-foreach (var file in Directory.GetFiles(spriteDir, "*.txt"))
+// Single-grid sprites (the icons).
+foreach (var file in Directory.GetFiles(Path.Combine("art", "sprites"), "icon*.txt"))
 {
     var name = Path.GetFileNameWithoutExtension(file);
     var sprite = PixelSprite.Parse(File.ReadAllText(file), Art.Palette);
-    const int scale = 16;
     using var bmp = Art.ToBitmap(sprite, sprite.Width * scale, sprite.Height * scale);
-    var png = Path.Combine(outDir, name + ".png");
-    bmp.Save(png, ImageFormat.Png);
-    Console.WriteLine($"{name}: {sprite.Width}x{sprite.Height} -> {png}");
+    bmp.Save(Path.Combine(outDir, name + ".png"), ImageFormat.Png);
 }
+
+// Clawd poses from the part sheet, side by side.
+var clawd = ClawdArt.Parse(File.ReadAllText(Path.Combine("art", "sprites", "clawd.txt")), Art.Palette);
+ClawdLook[] poses =
+[
+    new(), new(Eyes: EyeStyle.Blink), new(LookX: -1), new(LookX: 1, LookY: -1),
+    new(Legs: LegPose.Walk1), new(Legs: LegPose.Walk2),
+    new(ArmPose.Up, LegPose.Dangle1, EyeStyle.Wide), new(ArmPose.Up, LegPose.Dangle2, EyeStyle.Wide),
+    new(ArmPose.Down, LegPose.Tuck), new(ArmPose.Down, LegPose.Tuck, EyeStyle.Closed), new(Legs: LegPose.Splay),
+];
+var buffer = new uint[clawd.Width * clawd.Height];
+using (var sheet = new Bitmap(poses.Length * (clawd.Width + 2) * scale, clawd.Height * scale))
+using (var g = Graphics.FromImage(sheet))
+{
+    g.Clear(Color.FromArgb(40, 40, 40));
+    for (var i = 0; i < poses.Length; i++)
+    {
+        clawd.Compose(poses[i], buffer);
+        using var frame = Art.ToBitmap(buffer, clawd.Width, clawd.Height, scale);
+        g.DrawImageUnscaled(frame, i * (clawd.Width + 2) * scale, 0);
+    }
+    sheet.Save(Path.Combine(outDir, "clawd-poses.png"), ImageFormat.Png);
+}
+Console.WriteLine($"previews -> {outDir}");
 
 // .ico with PNG-compressed entries (supported since Windows Vista).
 int[] sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
@@ -30,7 +52,6 @@ var images = sizes.Select(s =>
     using var bmp = Art.AppIcon(s);
     using var ms = new MemoryStream();
     bmp.Save(ms, ImageFormat.Png);
-    bmp.Save(Path.Combine(outDir, $"icon-{s}.png"), ImageFormat.Png);
     return ms.ToArray();
 }).ToArray();
 
