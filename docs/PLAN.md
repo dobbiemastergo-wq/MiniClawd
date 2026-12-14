@@ -1,0 +1,273 @@
+# Mini Clawd: full build plan
+
+A tiny pixel crab that lives on your Windows desktop. You can drag and throw him, and he reacts (with no speech, only animations, props and effects) to everything happening on your PC and to everything Claude Code is doing.
+
+---
+
+## 1. Goals
+
+- **Feels alive:** always doing *something* small, never frozen, never hyperactive.
+- **Draggable like the in-app Clawd:** grab anywhere, legs wiggle, drop and land.
+- **Reacts to everything:** windows, mouse, keyboard actions, sound, hardware, devices, files, time, Claude Code, and (through a local AI) what is actually on screen.
+- **Never talks:** every reaction is visual.
+- **Private:** everything runs on this PC. No keylogging, no saved screenshots, nothing sent to the internet.
+- **Light:** you shouldn't notice him in Task Manager or in games.
+
+## 2. Key decisions (recommended)
+
+| Decision | Choice | Why |
+|---|---|---|
+| Language | **C# on .NET 9** | Native Windows; the best access to window, mouse, keyboard, audio and device events. |
+| Pet window | **Layered window with per-pixel transparency** (`UpdateLayeredWindow`) | The classic desktop-pet technique: clicks pass through the see-through parts on their own, it's very cheap to draw, and it's always on top. |
+| Settings window | WPF | Normal-looking settings screen. |
+| Art | **Original pixel sprites, drawn as text grids in code** (one character = one pixel colour) | Easy to tweak, and props (hats, glasses…) are layers on top of the body. |
+| Local AI | Any **OpenAI-compatible local server**: Ollama or LM Studio, whichever runs best on the RX 9070 | Lets us swap runtimes without changing the pet. |
+| AI models | Text: ~4B (e.g. Qwen3 4B). Vision: ~3–4B (e.g. Qwen2.5-VL 3B / Gemma 3 4B) | Fits easily in 16 GB VRAM and answers in about 1–2 s. |
+| Claude link | **Claude Code hooks** → a tiny helper that forwards each event to the pet over `127.0.0.1` | Official, live, and works in the desktop Code tab, the terminal and VS Code. |
+
+Your PC: Core Ultra 7 270K Plus, 32 GB RAM, RX 9070 (16 GB). .NET 9 runtime is installed; the **.NET 9 SDK must be installed** to build (`winget install Microsoft.DotNet.SDK.9`).
+
+## 3. How it fits together
+
+```
+ ┌──────────── Sensors ────────────┐      ┌──── Claude bridge ────┐
+ │ windows · mouse · keyboard      │      │ Claude Code hooks →    │
+ │ audio · mic/cam · clipboard     │      │ clawd-hook.exe → HTTP  │
+ │ files · notifications · hardware│      └──────────┬─────────────┘
+ │ network · devices · system/time │                 │
+ └───────────────┬─────────────────┘                 │
+                 ▼                                   ▼
+            ┌─────────────── Event bus ────────────────┐
+            └───────┬──────────────────────┬───────────┘
+                    ▼                      ▼
+             ┌─────────────┐      ┌──────────────────┐
+             │  AI eyes     │────▶│      Brain        │
+             │ (situation)  │      │ priority · mood  │
+             └─────────────┘      │ cooldown · combos│
+                                   └────────┬─────────┘
+                                            ▼
+                              ┌──────── Body ─────────┐
+                              │ animation · props ·   │
+                              │ physics · drag · fx   │
+                              └───────────────────────┘
+```
+
+- **Sensors** turn Windows activity into small events, e.g. `window.maximized`, `audio.beat`, `clipboard.copied(image)`.
+- **Claude bridge** turns Claude Code hooks into events like `claude.tool(Edit)` or `claude.done`.
+- **AI eyes** look at the recent events, the text in the active window and (optionally) a screen glance, and emit a `situation` label.
+- **Brain** picks one reaction at a time: it weighs priority, cooldowns and mood, and spots combos.
+- **Body** plays it: sprite animation, props, particles, movement and physics.
+
+### Project layout
+
+```
+MiniClawd/
+  MiniClawd.sln
+  src/
+    MiniClawd.App/          app entry, tray icon, settings window
+    MiniClawd.Body/         layered window, sprites, animator, physics, drag
+    MiniClawd.Brain/        event bus, reactions, priority, mood, cooldowns
+    MiniClawd.Sensors/      one class per sensor (Win32 / WinRT)
+    MiniClawd.Claude/       local HTTP listener + clawd-hook helper
+    MiniClawd.Eyes/         UI text reader, screen glance, local AI client
+  tests/
+    MiniClawd.Brain.Tests/  brain + classifier rules
+  art/                      sprite grids, palettes
+```
+
+## 4. The body
+
+### Sprites and animation
+- Base body is about 16×12 pixels, scaled up 4–6× (size adjustable).
+- **Animation states:** idle, blink, look around, hop, walk, run, sit, sleep, held (dangling), falling, land/squish, dance, panic, celebrate, typing, peek.
+- **Prop layers:** headphones, sunglasses, hard hat, reading glasses, magnifying glass, binoculars, pencil/hammer, mini terminal, popcorn, coffee, pajama cap, wizard hat (Opus), headband (Sonnet), etc.
+- **Effects:** sweat drop, hearts, confetti, sparkles, "zzz", thought dots, camera flash, dust puffs on landing.
+- Eyes are a separate layer, so they can follow the cursor during any animation.
+
+### Dragging (like the in-app Clawd)
+- Grab anywhere on his body; he follows the cursor exactly.
+- While held: legs wiggle and he tilts toward the direction of movement.
+- On release: falls, lands on whatever is under him, squishes and shakes off.
+- **Throwing:** the release speed comes from the last ~100 ms of drag; he flies and bounces off screen edges.
+- Before building, compare closely against the in-app Clawd (look at it on screen, with your OK) to match the feel.
+
+### Physics and the world
+- Gravity, velocity, bounce and friction.
+- **Platforms:** the top edges of visible windows (only the parts not covered by other windows), the taskbar and the screen edges.
+- Multi-monitor and per-monitor DPI support.
+- If the window under him moves he rides along; if it closes or minimizes he falls.
+
+### Performance budget
+- 30 fps while active, 10 fps while asleep or idle, 0 fps while hidden.
+- Idle CPU under 1%, RAM ~60–100 MB (not counting the AI).
+
+## 5. The brain
+
+- **Event bus:** every sensor publishes typed events with a timestamp.
+- **Reaction catalogue:** each reaction declares its triggers, priority (0–100), cooldown, duration and whether it can be interrupted.
+- **Priority:** an error dialog (90) beats a mouse wiggle (10). Higher-priority events interrupt lower ones.
+- **Cooldowns:** per reaction and per event type, so he doesn't react to every click.
+- **Mood** (slowly drifting values): energy, happiness, nervousness, grumpiness.
+  - Many errors → nervous. Late night → low energy. Too much poking → grumpy. Music and celebrations → happy.
+  - Mood picks *which version* of a reaction plays (e.g. a grumpy celebration is a half-hearted clap).
+- **Combos:** music + fast typing → headbanging while hammering. Claude editing + you idle → he supervises with a hard hat.
+- **Boredom:** when nothing happens, he makes up his own things to do: wander, nap, explore window edges.
+- **Debug window:** a live list of events and the brain's choices (hidden; open it from the tray). Essential for tuning.
+
+## 6. Claude reactions
+
+### How
+- Add hooks to Claude Code's user settings (`~/.claude/settings.json`). **Shown to you and approved before changing.**
+- Each hook runs `clawd-hook.exe`, which reads the event and sends it to `http://127.0.0.1:<port>`. It gives up after 200 ms, so Claude is never slowed down, even if the pet isn't running.
+- Events used: session start/end, prompt submitted, before/after each tool, notification (waiting for you), stop (done), subagent stop, pre-compact. Exact event names and fields are checked against the current Claude Code docs when building.
+- Model name (Opus / Sonnet / Haiku / Fable): from the session data the hooks provide. Confirmed when building.
+
+### Reactions
+| Claude is… | He… |
+|---|---|
+| Thinking | Thought bubble with spinning dots |
+| Reading files | Reading glasses + tiny book |
+| Editing / writing | Pencil or hammer, scribbling |
+| Running commands | Typing on a mini terminal |
+| Searching files | Magnifying glass, scanning |
+| Searching or reading the web | Binoculars / spinning globe |
+| Starting subagents | Mini clones pop out and follow him; they vanish when done |
+| Waiting for your permission | Waves at you, taps his foot |
+| A step failed | Sweat drop, shakes it off |
+| Finished | Dance + confetti |
+| Compacting | Squished flat, pops back |
+
+- **A look per model:** Opus = wizard hat, slow and deliberate; Sonnet = headband, quick and snappy; Haiku and Fable get their own.
+- **Several sessions:** one tiny buddy crab per running session.
+- **Limit:** only Claude Code has hooks. For the regular Chat tab or claude.ai he only knows Claude is the active window.
+
+## 7. Sensors
+
+| Area | What he notices | Windows API |
+|---|---|---|
+| Windows | open, close, focus, minimize, maximize, move, resize, snap | `SetWinEventHook` (foreground, create/destroy, location, min/max, move-size), DWM frame bounds |
+| Apps | launch, close, crash, "Not Responding" | WinEvents + process info, `IsHungAppWindow` |
+| Shell | Alt-Tab, Start menu, Task View | foreground window class / process |
+| Virtual desktops | desktop switch | no public event: inferred from foreground changes + `IVirtualDesktopManager` (**risk**) |
+| Fullscreen | game or video fullscreen | `SHQueryUserNotificationState` |
+| Mouse | movement, speed, clicks, scroll, drag-select | `WH_MOUSE_LL` hook |
+| Cursor shape | loading spinner, text cursor, resize | `GetCursorInfo` |
+| Keyboard | typing speed, Enter, Backspace spam, Caps Lock, Ctrl+C/V/Z/S, screenshots | `WH_KEYBOARD_LL`, **counts and shortcuts only, keys never stored** |
+| Clipboard | copied text / image / files (type only) | `AddClipboardFormatListener` |
+| Files | new downloads, desktop changes, Recycle Bin filled/emptied | `FileSystemWatcher`, `SHQueryRecycleBin` |
+| Notifications | a Windows notification arrives | `UserNotificationListener` (needs a one-time permission; may need app identity: **risk**, fallback: detect toast windows) |
+| Sound | live level + **beat detection**, volume, mute | WASAPI loopback (NAudio), endpoint volume |
+| Mic / camera | in use → he hides | CapabilityAccessManager consent store |
+| CPU / GPU / RAM | load, memory pressure | performance counters (incl. "GPU Engine") |
+| GPU temperature | heat | AMD ADLX SDK if it works without admin, else skipped (**risk**) |
+| Network | disconnect / reconnect, big downloads | `NetworkChange`, interface byte counters |
+| Devices | USB, headphones, controllers plugged in/out | `WM_DEVICECHANGE`, `Windows.Gaming.Input` |
+| System | sleep, wake, lock, unlock, displays, dark/light mode, Do Not Disturb, updates | `SystemEvents`, registry watches |
+| Time / you | time of day, weekend, idle time, long work streaks | clock, `GetLastInputInfo` |
+
+**Games:** when a fullscreen game is detected, the mouse and keyboard hooks are fully removed (anti-cheat safety) and the AI pauses. Everything comes back when the game closes.
+
+**Can't see:** windows of apps run as administrator, and Windows security prompts.
+
+## 8. AI eyes (local, never talks)
+
+### Inputs, every ~5 s, only when something changed
+1. A summary of recent sensor and Claude events.
+2. The active window's app name and title.
+3. **Window text** via Windows UI Automation: headings, buttons, visible text. Capped at ~2,000 characters.
+4. **Optional screen glance** (off by default): a capture shrunk to ~512 px, kept in memory only, fed to the vision model, then discarded.
+
+### Output: a fixed structure, never prose
+```json
+{
+  "activity": "gaming | video | music | coding | writing | browsing | shopping | chatting | reading | spreadsheet | design | idle | other",
+  "subject": "short tag, e.g. 'lost round', 'build error', 'video ended'",
+  "intensity": 0-3,
+  "valence": -2..2,
+  "event": "optional notable moment",
+  "reaction_hint": "one of the reaction names"
+}
+```
+The brain treats this as just another event. The AI can only *pick* from existing reactions; it never controls him directly.
+
+### Speed and smarts
+- **Rules first:** keyword rules on app names and titles handle the common cases instantly. The AI only runs when rules don't settle it, or when a screen glance is on.
+- **Results cached** per window and title.
+- **Skipped** while a game runs, while you're idle, or while blindfolded.
+
+### Privacy
+- Everything local. The pet itself never contacts the internet (the AI runtime downloads its model once, during setup).
+- Screen glances never touch the disk.
+- **Ignore list:** banking sites, password managers and private/incognito windows are never read or glanced at (editable).
+- **Blindfold hotkey:** he covers his eyes, and all AI and window-text reading stops until you press it again.
+
+## 9. Settings (tray menu + settings window)
+
+- Size, opacity, which monitor
+- Activity level (chill ↔ chaotic)
+- Turn each sensor on/off, and the AI, window text and screen glances separately
+- Ignore list, blindfold hotkey
+- Claude link on/off (also removes the hooks), which session buddies to show
+- Start with Windows, do-not-disturb hours
+- Show the debug window
+
+## 10. Milestones
+
+Each one ends with something you can run and play with.
+
+| # | Milestone | Done when |
+|---|---|---|
+| 0 | **Setup** | Project folder chosen, .NET 9 SDK + GitHub CLI installed, GitHub repository with issues, board and automatic checks, empty app with tray icon runs. |
+| 1 | **Body** | He idles, blinks, wanders the taskbar; drag feels like the in-app Clawd; throwing, landing on windows, riding moving windows. |
+| 2 | **Brain** | Event bus, reaction catalogue, priority, cooldowns, mood, boredom, debug window. Brain tests pass. |
+| 3 | **Claude** | Hooks installed (with your OK); every Claude step from section 6 shows; model looks; subagent clones; session buddies. |
+| 4 | **Sensors 1** | Windows, apps, shell, fullscreen, mouse, cursor shape, keyboard actions. Hooks drop out during games. |
+| 5 | **Sensors 2** | Audio beat dancing, mic/cam hiding, clipboard, files, Recycle Bin, notifications. |
+| 6 | **Sensors 3** | CPU/GPU/RAM, network, devices, system events, time and idle. |
+| 7 | **AI eyes** | Local AI running on the RX 9070, rules + AI classifier, window text, optional screen glance, ignore list, blindfold. |
+| 8 | **Settings + polish** | Settings window, start with Windows, tuning pass on every reaction, installer or single .exe. |
+
+## 11. Testing
+
+- **Automatic:** unit tests for the brain (priority, cooldowns, mood drift, combos) and for the title-classification rules.
+- **Fake events:** a hidden "poke" menu in the debug window fires any event on demand, so every reaction can be checked without causing it for real.
+- **Manual checklist per milestone:** e.g. maximize a window under him, unplug headphones, copy an image, run a Claude Code session with subagents.
+- **Performance check:** Task Manager readings at idle, during music and during a game.
+
+## 12. Risks
+
+| Risk | Plan |
+|---|---|
+| Anti-cheat dislikes global input hooks | Remove the hooks completely while a fullscreen game runs. |
+| Notification listener needs an app identity | Try sparse packaging; fallback: detect notification windows appearing. |
+| GPU temperature needs admin or vendor SDK | Try AMD ADLX; skip the feature if it needs admin. |
+| No public virtual-desktop event | Infer from window changes; accept the occasional miss. |
+| Local AI support on AMD (RDNA 4) varies per runtime | Test Ollama and LM Studio (Vulkan) early in milestone 7, keep whichever works. |
+| Too many reactions = annoying | Cooldowns, activity-level slider, tuning pass in milestone 8. |
+| Unsigned .exe → SmartScreen warning | Fine for personal use; click "Run anyway" once. |
+
+## 13. GitHub workflow
+
+Everything lives in a GitHub repository, `mini-clawd`.
+
+- **Repository: public.** Includes this plan as `docs/PLAN.md`, a README with a GIF of him, a `.gitignore` for .NET, and the MIT license.
+- **Fan project notice:** the README says plainly that Mini Clawd is an unofficial fan project, not made by or affiliated with Anthropic. All sprites are original pixel art.
+- **Public-safe:** no personal paths, emails or machine details in code, commits or issues. Files are checked for keys and secrets before every push.
+- **Issues:** one issue per milestone, with a checklist of its parts, plus separate issues for each risk from section 12. Labels: `body`, `brain`, `claude`, `sensors`, `ai`, `settings`, `bug`, `idea`.
+- **Project board:** columns To do → In progress → Done, so you can see where he's at.
+- **Branches + pull requests:** each milestone is built on its own branch (`m1-body`, `m2-brain`, …) and lands through a pull request that closes its issue. The PR description says what changed and how to try it. Nothing is merged without your OK.
+- **Automatic checks (GitHub Actions):** every push builds the app and runs the tests on a Windows machine, so a broken build shows up right away.
+- **Releases:** each finished milestone publishes a downloadable `MiniClawd.exe` on the repository's Releases page, tagged `v0.1`, `v0.2`, …
+- **Ideas later:** new reaction ideas go in as issues labelled `idea`.
+
+Commits are written by Claude and marked as co-authored by Claude.
+
+## 14. Before starting
+
+1. Switch the model to **Opus High** for the build.
+2. Pick a folder for the project (the chat's temporary folder is deleted with the session).
+3. Install the .NET 9 SDK: `winget install Microsoft.DotNet.SDK.9`
+4. Install the GitHub CLI: `winget install GitHub.cli`, then sign in yourself with `gh auth login`.
+5. Set your git name and email (`git config --global user.name` / `user.email`). They aren't set yet.
+6. Decide: public or private repository.
+7. Start milestone 0 + 1: create the repository, issues and board, then build his body.
