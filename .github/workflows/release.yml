@@ -1,0 +1,44 @@
+name: release
+
+# Publishing a GitHub release (e.g. v0.1) builds MiniClawd.exe on a clean runner and attaches it.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach MiniClawd.exe to
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Test
+        run: dotnet test -c Release
+
+      - name: Publish MiniClawd.exe
+        shell: pwsh
+        run: |
+          $version = "$env:TAG".TrimStart('v')
+          if ($version -notmatch '^\d+(\.\d+){0,3}$') { $version = '0.0.0' }
+          dotnet publish src/MiniClawd.App -c Release -r win-x64 -o publish -p:Version=$version
+
+      - name: Attach to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$env:TAG" publish/MiniClawd.exe --clobber

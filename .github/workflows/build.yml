@@ -1,0 +1,39 @@
+name: build
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Test
+        run: dotnet test --no-build -c Release --logger "console;verbosity=normal"
+
+      - name: Publish MiniClawd.exe
+        run: dotnet publish src/MiniClawd.App -c Release -r win-x64 -o publish
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: MiniClawd
+          path: publish/MiniClawd.exe
+          retention-days: 14
