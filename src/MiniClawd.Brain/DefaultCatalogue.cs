@@ -13,12 +13,12 @@ public static class Moves
         // Claude Code at work.
         Think = "think", Hammer = "hammer", Magnify = "magnify", Binoculars = "binoculars", Squish = "squish",
         // The PC.
-        Impatient = "impatient", Pose = "pose";
+        Impatient = "impatient", Pose = "pose", Hot = "hot";
 
     public static readonly IReadOnlyList<string> All =
         [Idle, Look, Walk, Explore, Sit, Sleep, Hop, Startle, Dizzy, Celebrate, Dance, Headbang, Nervous, Wave,
          Curious, Shy, Happy, Held, Juggle, Yoyo, Read, Laptop, Coffee, Music, Game, Bubbles, Stretch,
-         Think, Hammer, Magnify, Binoculars, Squish, Impatient, Pose];
+         Think, Hammer, Magnify, Binoculars, Squish, Impatient, Pose, Hot];
 }
 
 /// <summary>
@@ -197,6 +197,110 @@ public static class DefaultCatalogue
             {
                 Triggers = ["recycle.filled"], Priority = 15, Duration = S(1.5), Cooldown = S(30), Variants = [Variants.Grumpy],
             },
+            // Load, heat and the network.
+            new("too hot", Moves.Hot)
+            {
+                Triggers = ["cpu.high", "gpu.high", "gpu.hot"], EndsOn = ["cpu.normal", "gpu.normal", "gpu.cool"],
+                Priority = 18, MaxDuration = S(60), Cooldown = TimeSpan.FromMinutes(5), Variants = [Variants.Grumpy, Variants.Nervous],
+            },
+            new("squeezed", Moves.Squish)
+            {
+                Triggers = ["memory.high"], Priority = 20, Duration = S(3), Cooldown = TimeSpan.FromMinutes(10),
+            },
+            new("offline", Moves.Nervous)
+            {
+                Triggers = ["network.lost"], EndsOn = ["network.back"], Priority = 30, MaxDuration = S(90),
+                Variants = [Variants.Grumpy, Variants.Nervous],
+            },
+            new("online again", Moves.Happy)
+            {
+                Triggers = ["network.back"], Priority = 20, Duration = S(1.5), Variants = [Variants.Grumpy],
+            },
+            new("big download", Moves.Coffee)
+            {
+                Triggers = ["network.download.big"], EndsOn = ["network.download.done"], Priority = 14,
+                MaxDuration = TimeSpan.FromMinutes(2), Cooldown = TimeSpan.FromMinutes(10),
+            },
+
+            // Devices and power.
+            new("game on", Moves.Game)
+            {
+                Triggers = ["device.controller.plugged"], Priority = 30, Duration = S(4), Cooldown = S(30),
+            },
+            new("headphones on", Moves.Music)
+            {
+                Triggers = ["device.headphones.plugged"], Priority = 25, Duration = S(4), Cooldown = S(30),
+            },
+            new("unplugged", Moves.Wave)
+            {
+                Triggers = ["device.unplugged"], Priority = 15, Duration = S(1.5), Cooldown = S(20),
+                Variants = [Variants.Grumpy, Variants.Sleepy],
+            },
+            new("charging", Moves.Happy)
+            {
+                Triggers = ["power.plugged"], Priority = 20, Duration = S(1.5), Cooldown = S(30),
+            },
+            new("on battery", Moves.Nervous)
+            {
+                Triggers = ["power.unplugged"], Priority = 20, Duration = S(1.5), Cooldown = S(30),
+            },
+            new("low battery", Moves.Sit)
+            {
+                Triggers = ["battery.low"], Priority = 25, Duration = S(5), Cooldown = TimeSpan.FromMinutes(10),
+                Variants = [Variants.Sleepy],
+            },
+            new("battery critical", Moves.Nervous)
+            {
+                Triggers = ["battery.critical"], Priority = 45, Duration = S(3), Cooldown = TimeSpan.FromMinutes(5),
+            },
+            new("fully charged", Moves.Celebrate)
+            {
+                Triggers = ["battery.full"], Priority = 20, Duration = S(2), Cooldown = TimeSpan.FromHours(1),
+            },
+
+            // The system and the clock.
+            new("asleep while you're away", Moves.Sleep)
+            {
+                Triggers = ["system.lock", "system.sleep"], EndsOn = ["system.unlock", "system.wake"], Priority = 70,
+                MaxDuration = TimeSpan.FromHours(12),
+            },
+            new("welcome back", Moves.Wave)
+            {
+                Triggers = ["system.unlock"], Priority = 40, Duration = S(2), Variants = [Variants.Sleepy, Variants.Grumpy],
+            },
+            new("morning stretch", Moves.Stretch)
+            {
+                Triggers = ["system.wake", "time.morning"], Priority = 40, Duration = S(2.6), Then = "welcome back",
+            },
+            new("new screen", Moves.Dizzy)
+            {
+                Triggers = ["display.changed"], Priority = 20, Duration = S(1.5), Cooldown = S(30),
+            },
+            new("lights out", Moves.Startle)
+            {
+                Triggers = ["theme.dark"], Priority = 20, Duration = S(1.5), Cooldown = S(30),
+            },
+            new("too bright", Moves.Shy)
+            {
+                Triggers = ["theme.light"], Priority = 20, Duration = S(1.5), Cooldown = S(30),
+            },
+            new("update waiting", Moves.Impatient)
+            {
+                Triggers = ["system.update.pending"], Priority = 15, Duration = S(4), Cooldown = TimeSpan.FromHours(6),
+            },
+            new("weekend!", Moves.Celebrate)
+            {
+                Triggers = ["time.weekend"], Priority = 35, Duration = S(3), Variants = [Variants.Sleepy, Variants.Happy],
+            },
+            new("yawn", Moves.Sit)
+            {
+                Triggers = ["time.late"], Priority = 20, Duration = S(4), Variants = [Variants.Sleepy],
+            },
+            new("take a break", Moves.Coffee)
+            {
+                Triggers = ["user.streak"], Priority = 30, Duration = S(8),
+            },
+
             new("bye trash", Moves.Wave)
             {
                 Triggers = ["recycle.emptied"], Priority = 25, Duration = S(2), Cooldown = S(30),
@@ -283,6 +387,12 @@ public static class DefaultCatalogue
             new("keyboard.backspace.spam", new(Nervousness: 0.03)),
             new("shortcut.save", new(Happiness: 0.03)),
             new("window.snapped", new(Happiness: 0.02)),
+            new("network.lost", new(Nervousness: 0.05)),
+            new("gpu.hot", new(Nervousness: 0.02, Grumpiness: 0.02)),
+            new("battery.critical", new(Nervousness: 0.1)),
+            new("time.weekend", new(Happiness: 0.1)),
+            new("user.streak", new(Energy: -0.05)),
+            new("system.wake", new(Energy: 0.05)),
         ],
 
         EventCooldowns = new Dictionary<string, TimeSpan>

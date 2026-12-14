@@ -39,6 +39,7 @@ internal sealed class AudioSensor(Action<string, string, string?> publish) : IDi
                 {
                     if (e.Flow == DataFlow.Render && e.Role == Role.Multimedia) Task.Run(Reopen);
                 };
+                _deviceChanges.DeviceStateChanged += (_, e) => Task.Run(() => Headphones(e.DeviceId, e.NewState));
             }
             catch (COMException)
             {
@@ -74,6 +75,30 @@ internal sealed class AudioSensor(Action<string, string, string?> publish) : IDi
             OpenDevice();
         }
     }
+
+    /// <summary>Headphones or a headset plugged in (or connected over Bluetooth) or out.</summary>
+    private void Headphones(string id, DeviceState state)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _devices is null) return;
+            try
+            {
+                using var device = _devices.GetDevice(id);
+                if (device.DataFlow != DataFlow.Render) return;
+                var formFactor = device.Properties.Contains(FormFactor) ? device.Properties[FormFactor].Value : null;
+                if (formFactor is not (uint)3 and not (uint)5) return; // Headphones, Headset
+            }
+            catch (Exception e) when (e is COMException or ArgumentException or InvalidCastException)
+            {
+                return;
+            }
+        }
+        if (state == DeviceState.Active) publish("device.headphones.plugged", "kind", "headphones");
+        else if (state is DeviceState.Unplugged or DeviceState.NotPresent) publish("device.unplugged", "kind", "headphones");
+    }
+
+    private static readonly PropertyKey FormFactor = new(new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0);
 
     private void OpenDevice()
     {
@@ -137,7 +162,7 @@ internal sealed class AudioSensor(Action<string, string, string?> publish) : IDi
     {
         try
         {
-            _recorder = new WasapiRecorderBuilder().WithDevice(_device!).WithLoopbackCapture().WithSharedMode().WithEventSync().Build();
+            _recorder = new WasapiRecorderBuilder().WithDevice(_device!).WithLoopbackCapture().WithSharedMode().WithPollingSync().WithBufferLength(80).Build();
             var format = _recorder.WaveFormat;
             if (format.BitsPerSample != 32 || format.Encoding is not (WaveFormatEncoding.IeeeFloat or WaveFormatEncoding.Extensible))
             {
