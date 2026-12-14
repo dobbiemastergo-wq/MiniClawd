@@ -11,12 +11,14 @@ public static class Moves
         Juggle = "juggle", Yoyo = "yoyo", Read = "read", Laptop = "laptop", Coffee = "coffee", Music = "music",
         Game = "game", Bubbles = "bubbles", Stretch = "stretch",
         // Claude Code at work.
-        Think = "think", Hammer = "hammer", Magnify = "magnify", Binoculars = "binoculars", Squish = "squish";
+        Think = "think", Hammer = "hammer", Magnify = "magnify", Binoculars = "binoculars", Squish = "squish",
+        // The PC.
+        Impatient = "impatient", Pose = "pose";
 
     public static readonly IReadOnlyList<string> All =
         [Idle, Look, Walk, Explore, Sit, Sleep, Hop, Startle, Dizzy, Celebrate, Dance, Headbang, Nervous, Wave,
          Curious, Shy, Happy, Held, Juggle, Yoyo, Read, Laptop, Coffee, Music, Game, Bubbles, Stretch,
-         Think, Hammer, Magnify, Binoculars, Squish];
+         Think, Hammer, Magnify, Binoculars, Squish, Impatient, Pose];
 }
 
 /// <summary>
@@ -138,8 +140,74 @@ public static class DefaultCatalogue
             },
             new("curious", Moves.Curious)
             {
-                Triggers = ["window.opened", "clipboard.copied", "file.downloaded", "device.plugged"],
+                Triggers = ["window.opened", "app.launched", "clipboard.copied", "file.downloaded", "device.plugged"],
                 Priority = 20, Duration = S(2), Cooldown = S(6), Variants = [Variants.Grumpy, Variants.Sleepy],
+            },
+
+            // Windows and apps. Mild and with long cooldowns: he notices, he doesn't nag (see PLAN risk 15).
+            new("bye", Moves.Wave)
+            {
+                Triggers = ["app.closed"], Priority = 15, Duration = S(1.5), Cooldown = S(20),
+                Variants = [Variants.Grumpy, Variants.Sleepy],
+            },
+            new("whoa", Moves.Startle)
+            {
+                Triggers = ["window.maximized"], Priority = 20, Duration = S(1.5), Cooldown = S(15),
+                Variants = [Variants.Grumpy, Variants.Nervous],
+            },
+            new("neat", Moves.Happy)
+            {
+                Triggers = ["window.snapped"], Priority = 15, Duration = S(1.5), Cooldown = S(20), Variants = [Variants.Grumpy],
+            },
+            new("impatient", Moves.Impatient)
+            {
+                Triggers = ["app.hung", "cursor.busy"], EndsOn = ["app.responsive", "cursor.ready"], Priority = 30,
+                MaxDuration = TimeSpan.FromMinutes(2), Variants = [Variants.Grumpy, Variants.Sleepy],
+            },
+            new("whoosh", Moves.Dizzy)
+            {
+                Triggers = ["desktop.switched"], Priority = 30, Duration = S(1.5), Cooldown = S(4),
+            },
+            new("peek", Moves.Look)
+            {
+                Triggers = ["shell.start", "shell.alttab", "shell.taskview"], Priority = 10, Duration = S(1.5), Cooldown = S(8),
+            },
+
+            // Mouse and keyboard (counts and shortcuts only).
+            new("rage", Moves.Startle)
+            {
+                Triggers = ["mouse.rageclick"], Priority = 35, Duration = S(1.5), Cooldown = S(8),
+                Variants = [Variants.Grumpy, Variants.Nervous],
+            },
+            new("scroll dizzy", Moves.Dizzy)
+            {
+                Triggers = ["mouse.scroll.fast"], Priority = 15, Duration = S(2.5), Cooldown = S(40),
+            },
+            new("type along", Moves.Laptop)
+            {
+                Triggers = ["keyboard.fast"], ExtendOn = ["keyboard.fast"], Priority = 22, Duration = S(4), Cooldown = S(30),
+                Staged = false,
+            },
+            new("sent!", Moves.Hop)
+            {
+                AllOf = ["keyboard.fast", "keyboard.enter"], Priority = 26, Duration = S(1.2), Cooldown = S(15),
+            },
+            new("wince", Moves.Shy)
+            {
+                Triggers = ["keyboard.backspace.spam", "shortcut.undo.spam"], Priority = 30, Duration = S(1.8), Cooldown = S(20),
+            },
+            new("caps!", Moves.Startle)
+            {
+                Triggers = ["keyboard.capslock.on"], Priority = 25, Duration = S(1.5), Cooldown = S(30),
+                Variants = [Variants.Grumpy, Variants.Nervous],
+            },
+            new("thumbs up", Moves.Happy)
+            {
+                Triggers = ["shortcut.save"], Priority = 15, Duration = S(1.5), Cooldown = S(60), Variants = [Variants.Grumpy],
+            },
+            new("pose", Moves.Pose)
+            {
+                Triggers = ["shortcut.screenshot"], Priority = 40, Duration = S(2), Cooldown = S(10),
             },
 
             // ---- Boredom: what he does when nothing happens -------------------------------------------
@@ -180,6 +248,11 @@ public static class DefaultCatalogue
             new("app.crashed", new(Happiness: -0.05, Nervousness: 0.2)),
             new("audio.beat", new(Energy: 0.01, Happiness: 0.01)),
             new("keyboard.fast", new(Energy: 0.005)),
+            new("app.hung", new(Grumpiness: 0.06)),
+            new("mouse.rageclick", new(Nervousness: 0.05, Grumpiness: 0.08)),
+            new("keyboard.backspace.spam", new(Nervousness: 0.03)),
+            new("shortcut.save", new(Happiness: 0.03)),
+            new("window.snapped", new(Happiness: 0.02)),
         ],
 
         EventCooldowns = new Dictionary<string, TimeSpan>
@@ -187,6 +260,7 @@ public static class DefaultCatalogue
             ["mouse.wiggle"] = S(20),
             ["window.opened"] = S(4),
             ["clipboard.copied"] = S(4),
+            ["app.launched"] = S(4),
         },
     };
 }

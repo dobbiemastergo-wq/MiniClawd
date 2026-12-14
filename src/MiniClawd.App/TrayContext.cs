@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using MiniClawd.Body;
 using MiniClawd.Brain;
 using MiniClawd.Claude;
+using MiniClawd.Sensors;
 
 namespace MiniClawd.App;
 
@@ -16,6 +17,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly PetBrain _brain = new(DefaultCatalogue.Create(), DateTimeOffset.Now);
     private readonly PetWindow _pet;
     private readonly ClaudeBridge _claude;
+    private readonly SensorHub _sensors;
     private DebugWindow? _debug;
     private readonly ToolStripMenuItem _show;
     private readonly ToolStripMenuItem[] _sizes;
@@ -28,6 +30,8 @@ internal sealed class TrayContext : ApplicationContext
         _claude.Start();
         _pet.Presence = _claude.Presence;
         StartDiaryLog();
+        _sensors = new SensorHub(_bus);
+        _sensors.Start();
 
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(2) ?? "dev";
         _menu.Items.Add(new ToolStripMenuItem($"Mini Clawd {version}") { Enabled = false });
@@ -45,6 +49,10 @@ internal sealed class TrayContext : ApplicationContext
 
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(new ClaudeMenu(_claude).Item);
+        var input = new ToolStripMenuItem("Notice my mouse and keyboard") { Checked = true, CheckOnClick = true };
+        input.ToolTipText = "Counts and shortcuts only, never what you type. Always off while something is full screen.";
+        input.CheckedChanged += (_, _) => _sensors.InputEnabled = input.Checked;
+        _menu.Items.Add(input);
         _menu.Items.Add("Debug window", null, (_, _) => ShowDebug());
         _menu.Items.Add(new ToolStripMenuItem("Settings (coming soon)") { Enabled = false });
         _menu.Items.Add(new ToolStripSeparator());
@@ -98,6 +106,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         _debug?.Dispose();
         _claude.Dispose();
+        _sensors.Dispose();
         _pet.Close();
         _pet.Dispose();
         _tray.Visible = false;

@@ -14,7 +14,8 @@ Early days. See [docs/PLAN.md](docs/PLAN.md) for the full plan and the [issues](
 | 1 | Body: sprites, idle animations, dragging, throwing, riding windows | ✅ |
 | 2 | Brain: events, reactions, mood, debug window | ✅ |
 | 3 | Claude Code reactions via hooks | ✅ |
-| 4–6 | Sensors: windows, input, sound, devices, hardware, time | |
+| 4 | Sensors: windows, apps, mouse and keyboard | ✅ |
+| 5–6 | Sensors: sound, devices, hardware, time | |
 | 7 | AI eyes: a small local model that labels what's on screen | |
 | 8 | Settings and polish | |
 
@@ -34,6 +35,7 @@ Things to try:
 - **Windows are platforms**: he stands on the top edges of your windows, rides along when you move one, and falls when it closes or minimises.
 - **Leave him alone**: he finds things to do: wander, explore window edges, juggle, play with a yo-yo, read, work on his laptop, have a coffee, listen to music, play a handheld game, blow bubbles, stretch, nap. When you're away for two minutes he falls asleep.
 - **Connect him to Claude Code**: tray icon → **Claude Code → Connect to Claude Code…** shows the exact change to `~/.claude/settings.json` and asks first (a backup is kept; **Disconnect** takes it out again). Then he follows your Claude Code session (desktop Code tab, terminal or IDE): "..." while it thinks, glasses and a book while it reads files, a hammer while it edits, his laptop for commands, a magnifier for searches, binoculars for the web, waving when it needs your permission, confetti when it's done, squished flat while it compacts. He wears a hat for the model (wizard hat Opus, headband Sonnet, blossom Haiku, feather Fable). Other running sessions show up as small buddies beside him, and subagents as see-through clones that vanish when they finish. The hooks only talk to him on `127.0.0.1`, run in the background so Claude never waits, and he reads only the step type, tool name and model, never your prompts or files.
+- **Use your PC**: he notices what you do. Open an app and he's curious, close one and he waves bye, maximize a window and he goes "whoa", snap one to a side and he's pleased. He taps his foot when an app is Not Responding or the cursor spins, gets dizzy when you switch virtual desktops or scroll a lot, and peeks when you open Start or Alt-Tab. Type fast and he types along on his laptop, then hops when you hit Enter; mash Backspace and he winces; save and he's happy; take a screenshot and he poses. Mouse and keyboard are counts and shortcuts only, never what you type; the tray's **Notice my mouse and keyboard** switches that off, and it's always off while something is full screen (games).
 - **Peek inside his head**: tray icon → **Debug window** shows what he's doing and why, his mood (drag the sliders to change it), a live diary of events and decisions, a poke menu to fire any event (try `claude.done`, `audio.beat`, `claude.error`) and a Do menu to start any reaction.
 - **Right-click him** (or the tray icon) for size, "Bring him back" and Quit. He hides while a full-screen game or video is running.
 

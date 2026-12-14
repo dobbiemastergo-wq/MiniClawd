@@ -42,7 +42,7 @@ public sealed class Clawd
 
     private static readonly HashSet<string> CalmMoves =
         [Moves.Idle, Moves.Look, Moves.Sit, Moves.Sleep, Moves.Shy, Moves.Held, Moves.Walk, Moves.Explore, Moves.Hop,
-         Moves.Read, Moves.Laptop, Moves.Game, Moves.Think];
+         Moves.Read, Moves.Laptop, Moves.Game, Moves.Think, Moves.Impatient];
 
     private readonly World _world = new();
     private readonly Random _rng = new();
@@ -529,6 +529,24 @@ public sealed class Clawd
                 {
                     Bubble(u);
                     Beat(0.35 + _rng.NextDouble() * 0.4);
+                }
+                break;
+
+            // ---- The PC ----
+            case Moves.Impatient: // tapping his foot; a huff now and then if he's grumpy
+                if (beatNow)
+                {
+                    if (_variant == Variants.Grumpy && _beat % 12 == 11) Puff(u, 2);
+                    Beat(_variant == Variants.Sleepy ? 0.5 : 0.3);
+                }
+                break;
+
+            case Moves.Pose: // say cheese: a flash and a little bounce
+                if (_beat == 0 && beatNow)
+                {
+                    Stars(u);
+                    _squashVelocity += 2.5;
+                    Beat(99);
                 }
                 break;
 
@@ -1233,6 +1251,19 @@ public sealed class Clawd
                     return pt < 0.25 ? look with { Arms = ArmPose.Up, Prop = "headphones", PropDY = -3, LookY = -1 } : look;
                 return look with { Prop = "headphones", Eyes = EyeStyle.Happy };
             }
+
+            case Moves.Impatient:
+                return atCursor with
+                {
+                    Arms = ArmPose.Down, Legs = even ? LegPose.Stand : LegPose.Walk1,
+                    Eyes = blinking || sleepy || grumpy ? EyeStyle.Blink : EyeStyle.Open,
+                };
+
+            case Moves.Pose:
+                return look with
+                {
+                    Arms = ArmPose.Up, RightArm = t < 1 ? ArmPose.Up : ArmPose.Out, Eyes = EyeStyle.Happy, LookX = 0, LookY = 0,
+                };
 
             case Moves.Think:
                 return look with
