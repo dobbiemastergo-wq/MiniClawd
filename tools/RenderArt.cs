@@ -1,4 +1,4 @@
-// Renders every sprite in art/ to PNG previews and rebuilds art/MiniClawd.ico (the .exe icon).
+﻿// Renders every sprite in art/ to PNG previews and rebuilds art/MiniClawd.ico (the .exe icon).
 // Usage (from the repo root):  dotnet run tools/RenderArt.cs -- <preview-folder>
 #:property TargetFramework=net10.0-windows
 #:property UseWindowsForms=true
@@ -25,12 +25,13 @@ foreach (var file in Directory.GetFiles(spriteDir, "*.txt"))
 
 // .ico with PNG-compressed entries (supported since Windows Vista).
 var icon = PixelSprite.Parse(File.ReadAllText(Path.Combine(spriteDir, "icon.txt")), Art.Palette);
-int[] sizes = [16, 24, 32, 48, 64, 128, 256];
+int[] sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 var images = sizes.Select(s =>
 {
-    using var bmp = Art.ToBitmap(icon, s, s);
+    using var bmp = Art.ToIconBitmap(icon, s);
     using var ms = new MemoryStream();
     bmp.Save(ms, ImageFormat.Png);
+    bmp.Save(Path.Combine(outDir, $"icon-{s}.png"), ImageFormat.Png);
     return ms.ToArray();
 }).ToArray();
 

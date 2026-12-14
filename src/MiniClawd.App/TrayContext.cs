@@ -46,7 +46,7 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>Builds the tray icon from the pixel-grid sprite at the exact size Windows wants.</summary>
     private static Icon CrabIcon(int size)
     {
-        using var bmp = Art.ToBitmap(Art.Sprite("icon"), size, size);
+        using var bmp = Art.ToIconBitmap(Art.Sprite("icon"), size);
         var handle = bmp.GetHicon();
         try
         {

@@ -14,6 +14,25 @@ public static class Art
 
     public static PixelSprite Sprite(string name) => PixelSprite.Parse(ReadText($"sprites.{name}.txt"), Palette);
 
+    /// <summary>
+    /// A square icon bitmap: the sprite scaled by a whole number and centred, so every sprite pixel
+    /// becomes an equal block (stretching 16 px to 20 or 24 px would double some columns and not others).
+    /// </summary>
+    public static Bitmap ToIconBitmap(PixelSprite sprite, int size)
+    {
+        var scale = Math.Max(1, size / Math.Max(sprite.Width, sprite.Height));
+        int w = sprite.Width * scale, h = sprite.Height * scale;
+        using var scaled = ToBitmap(sprite, w, h);
+        var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            g.DrawImageUnscaled(scaled, (size - w) / 2, (size - h) / 2);
+        }
+        return bmp;
+    }
+
     /// <summary>Nearest-neighbour scale to exactly <paramref name="width"/>×<paramref name="height"/>, crisp pixels.</summary>
     public static Bitmap ToBitmap(PixelSprite sprite, int width, int height)
     {
