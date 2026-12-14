@@ -135,6 +135,58 @@ public sealed class Clawd
 
     private bool OnTheBeat(double now) => now - _musicAt < 2.5;
 
+    /// <summary>Whether he's in his drawer (positions are then room pixels × scale).</summary>
+    public bool InRoom => _world.Room is not null;
+
+    /// <summary>Into his drawer: from now on the room is his world. He drops in at (x, y).</summary>
+    public void EnterRoom(Rectangle room, IReadOnlyList<Platform> platforms, double x, double y)
+    {
+        _world.Room = room;
+        _world.RoomPlatforms = platforms;
+        PlaceInAir(x, y);
+        _reportLanding = false;
+    }
+
+    /// <summary>The furniture changed: new things to stand on.</summary>
+    public void SetRoomPlatforms(IReadOnlyList<Platform> platforms)
+    {
+        _world.RoomPlatforms = platforms;
+        _nextScan = 0;
+    }
+
+    /// <summary>Out of his drawer, at screen point (x, y).</summary>
+    public void LeaveRoom(double x, double y)
+    {
+        _world.Room = null;
+        _world.RoomPlatforms = [];
+        PlaceInAir(x, y);
+    }
+
+    /// <summary>Pops him over to (x, y) in a puff (to the furniture he wants to use).</summary>
+    public void PopTo(double x, double y)
+    {
+        var u = (double)Scale;
+        Puff(u, 5);
+        PlaceInAir(x, y, clear: false);
+        _reportLanding = false;
+        Puff(u, 5);
+    }
+
+    private void PlaceInAir(double x, double y, bool clear = true)
+    {
+        X = x;
+        Y = y;
+        VX = VY = 0;
+        Angle = _angleVelocity = 0;
+        Pivot = (0, 0);
+        if (clear) Particles.Clear();
+        _support = null;
+        _supportFrame = null;
+        Activity = Activity.Airborne;
+        _nextScan = 0;
+        _bounces = 0;
+    }
+
     /// <summary>Drop him in from above the bottom-right of the main screen.</summary>
     public void Spawn()
     {
@@ -707,7 +759,7 @@ public sealed class Clawd
         if (nx < minX) { nx = minX; VX = Math.Abs(VX) * 0.5; _bounces++; }
         if (nx > maxX) { nx = maxX; VX = -Math.Abs(VX) * 0.5; _bounces++; }
 
-        var top = _world.ScreenAt(nx, ny).Bounds.Top + BodyHeight * u;
+        var top = _world.TopAt(nx, ny) + BodyHeight * u;
         if (ny < top && VY < 0) { ny = top; VY = -VY * 0.3; _bounces++; }
 
         if (VY > 0)
@@ -743,7 +795,7 @@ public sealed class Clawd
         Activity = Activity.Land;
         _activityEnd = now + 0.4;
         _support = p;
-        _supportFrame = p.Window != 0 ? World.Frame(p.Window) : null;
+        _supportFrame = p.Window > 0 ? World.Frame(p.Window) : null;
         var impact = Math.Clamp(VY / (BounceAbove * u), 0.3, 1);
         _squashVelocity = -6 * impact; // springs wide and flat, then back
         VX = VY = 0;
@@ -775,8 +827,8 @@ public sealed class Clawd
     {
         if (_support is not { } support) { Fall(); return; }
 
-        // Ride the window he stands on; fall when it goes away.
-        if (support.Window != 0)
+        // Ride the window he stands on; fall when it goes away (furniture in his drawer has negative ids).
+        if (support.Window > 0)
         {
             if (World.Frame(support.Window) is not { } frame) { Fall(); return; }
             if (_supportFrame is { } old && (frame.Left != old.Left || frame.Top != old.Top))

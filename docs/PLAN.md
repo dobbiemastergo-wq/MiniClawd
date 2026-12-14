@@ -112,6 +112,15 @@ Decided with you: a little drawer at the side of the screen where he can be put 
 - **Decorating, everything unlocked:** with the drawer open, a brush button opens a tray of furniture (bed, lamp, rug, plant, bookshelf, desk with a tiny laptop, beanbag, TV, aquarium, posters, string lights, a window with a view…), wallpapers and floors. Drag items in to place them, drag them out to remove, right-click to flip. He uses what's there: sleeps in the bed, reads by the shelf, sits on the beanbag, watches the fish. All art original.
 - **Saved** as a small layout file in `%APPDATA%\MiniClawd\home.json` (item names and positions only).
 
+#### How it's built (M7)
+- `DrawerWindow` is one more layered, topmost, click-through-where-empty window, driven by his window's frame clock. Its corner is the right-most screen's right edge and work-area bottom. The cursor touching the edge there makes it peek (a 4 px band); pulling or clicking the handle opens it; a click anywhere else (read with `GetAsyncKeyState`, no hook) closes it. Carrying him near the edge opens it by itself so you can drop him in.
+- The room is 96 × 46 sprite pixels: wall above, floor below, his feet on line 40. It's painted once at 1× (wallpaper pattern, floor pattern, then wall items, rugs and floor items) and redrawn only when something changes; at night the window shows a dark sky.
+- Inside, his body runs in **room mode**: `World.Room` replaces the screens, and the floor and the tops of the bed, beanbag, desk and aquarium replace the windows as things to stand on (furniture has negative ids, so nothing tries to follow it as a window). The same physics, walking, sleeping and props work in there. `ClawdPainter` draws him into either window.
+- When the brain picks a move some furniture is for (bed → sleep, bookshelf → read, beanbag → music and sit, desk → laptop, TV → game, aquarium → look and curious), he pops over to it in a puff.
+- While the drawer is shut nothing of him is updated or drawn; the clock stays at 10 fps only to notice the mouse at the edge. Claude waiting, or anything with priority 80 or more, makes the shut drawer rattle.
+- Furniture is original pixel art in `art/sprites/home.txt` ("@id" blocks); wallpapers and floors are small patterns in code. The drawer is saved to `%APPDATA%\MiniClawd\home.json`: wallpaper, floor, each item's id, position and flip, and whether he was inside (he starts there next time). Unknown items in an old file are dropped.
+- Tray menu: "Put him in his drawer" / "Take him out of his drawer". "Bring him back" also takes him out.
+
 ### Performance budget
 - Held or flying: the monitor's refresh rate (capped at 144 fps), from a high-resolution frame clock on its own thread (WinForms timers top out around 64 Hz). Walking, landing, settling: 30 fps. Calm or asleep: 10 fps. Hidden: 0 fps. (`MINICLAWD_FPS_LOG=<file>` logs the real frame rate.)
 - Idle CPU under 1%, RAM ~60–100 MB (not counting the AI).

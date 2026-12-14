@@ -92,6 +92,42 @@ using (var g = Graphics.FromImage(sheet))
         }
     sheet.Save(Path.Combine(outDir, "clawd-poses.png"), ImageFormat.Png);
 }
+// His drawer: the starter room, every wallpaper and floor, and all the furniture.
+{
+    var home = HomeArt.Parse(File.ReadAllText(Path.Combine("art", "sprites", "home.txt")), Art.Palette);
+    const int rw = HomeCatalogue.RoomWidth, rh = HomeCatalogue.RoomHeight, roomScale = 6;
+    var rooms = new List<uint[]>();
+    var layouts = new List<HomeLayout> { HomeLayout.Starter(home.Size) };
+    var full = new HomeLayout { Wallpaper = "night", Floor = "carpet" };
+    full.Place("bookshelf", 0, 0, home.Size);
+    full.Place("tv", 16, 0, home.Size);
+    full.Place("beanbag", 34, 0, home.Size);
+    full.Place("desk", 50, 0, home.Size);
+    full.Place("aquarium", 72, 0, home.Size);
+    full.Place("lights", 2, 2, home.Size);
+    full.Place("poster", 34, 8, home.Size);
+    full.Place("picture", 50, 10, home.Size);
+    full.Place("clock", 62, 6, home.Size);
+    full.Place("window", 72, 6, home.Size);
+    layouts.Add(full);
+    for (var i = 0; i < HomeCatalogue.Wallpapers.Count; i++)
+        layouts.Add(new HomeLayout { Wallpaper = HomeCatalogue.Wallpapers[i].Id, Floor = HomeCatalogue.Floors[i % HomeCatalogue.Floors.Count].Id });
+    foreach (var layout in layouts)
+    {
+        var roomPixels = new uint[rw * rh];
+        home.PaintRoom(layout, roomPixels, night: layout == full);
+        rooms.Add(roomPixels);
+    }
+    using var sheet = new Bitmap(2 * (rw + 2) * roomScale, (rooms.Count + 1) / 2 * (rh + 2) * roomScale);
+    using var g = Graphics.FromImage(sheet);
+    g.Clear(Color.FromArgb(40, 40, 40));
+    for (var i = 0; i < rooms.Count; i++)
+    {
+        using var frame = Art.ToBitmap(rooms[i], rw, rh, roomScale);
+        g.DrawImageUnscaled(frame, i % 2 * (rw + 2) * roomScale, i / 2 * (rh + 2) * roomScale);
+    }
+    sheet.Save(Path.Combine(outDir, "drawer-rooms.png"), ImageFormat.Png);
+}
 Console.WriteLine($"previews -> {outDir}");
 
 // .ico with PNG-compressed entries (supported since Windows Vista).

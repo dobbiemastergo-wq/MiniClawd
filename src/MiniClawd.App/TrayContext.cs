@@ -40,6 +40,15 @@ internal sealed class TrayContext : ApplicationContext
         _show = new ToolStripMenuItem("Show Mini Clawd", null, (_, _) => SetShown(!_show!.Checked)) { Checked = true };
         _menu.Items.Add(_show);
         _menu.Items.Add("Bring him back", null, (_, _) => { SetShown(true); _pet.Respawn(); });
+        var drawer = new ToolStripMenuItem("Put him in his drawer", null, (_, _) =>
+        {
+            SetShown(true);
+            if (_pet.Stored) _pet.TakeOut();
+            else _pet.PutAway();
+        });
+        _pet.StoredChanged += inside => drawer.Text = inside ? "Take him out of his drawer" : "Put him in his drawer";
+        _menu.Opening += (_, _) => drawer.Text = _pet.Stored ? "Take him out of his drawer" : "Put him in his drawer";
+        _menu.Items.Add(drawer);
 
         var size = new ToolStripMenuItem("Size");
         _sizes = [.. new[] { ("Small", 2), ("Medium", 3), ("Large", 4) }.Select(s =>
