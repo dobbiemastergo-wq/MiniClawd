@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using MiniClawd.Brain;
 
 namespace MiniClawd.Body;
 
@@ -13,8 +15,10 @@ namespace MiniClawd.Body;
 /// </summary>
 public sealed class PetWindow : Form
 {
-    // Room around the 22×18 canvas (in sprite pixels) for tilting, squashing, dust and sleepy z's.
-    private const int MarginX = 8, MarginTop = 12, MarginBottom = 5;
+    // Room around his frame (which already has room for props), in sprite pixels: tilting, squashing, particles.
+    private const int MarginX = 2, MarginTop = 4, MarginBottom = 3;
+
+    private const double SleepAfterSeconds = 120;
 
     private readonly ClawdArt _art = ClawdArt.Load();
     private readonly Clawd _clawd = new();
@@ -34,6 +38,14 @@ public sealed class PetWindow : Form
     private bool _hiddenForFullScreen, _paused;
     private string _lastKey = "";
 
+    private readonly PetBrain _brain;
+    private readonly ConcurrentQueue<PetEvent> _events = new();
+    private readonly IDisposable _subscription;
+    private readonly EventBus _bus;
+    private int _performing = -1;
+    private bool _userIdle;
+    private readonly Palette _palette = Art.Palette;
+
     /// <summary>Sprite pixels are drawn this many screen pixels wide at 100% display scaling.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int SizeLevel { get; set; } = 3;
@@ -41,8 +53,15 @@ public sealed class PetWindow : Form
     /// <summary>Right-click on him: the app shows its menu at this screen point.</summary>
     public event EventHandler<Point>? MenuRequested;
 
-    public PetWindow()
+    /// <param name="brain">Decides what he does; only touched on this window's thread.</param>
+    /// <param name="bus">Where events come from (any thread) and where his body's own events go.</param>
+    public PetWindow(PetBrain brain, EventBus bus)
     {
+        _brain = brain;
+        _bus = bus;
+        _subscription = bus.Subscribe(_events.Enqueue);
+        _clawd.Emit = bus.Publish;
+
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -120,9 +139,18 @@ public sealed class PetWindow : Form
         var dt = Math.Clamp(now - _last, 0, 0.05);
         _last = now;
 
+        Think(now);
+
         if (now >= _nextChecks)
         {
             _nextChecks = now + 1;
+            // You, idle or back (no keys or clicks are read, only the time since the last input).
+            var idle = Native.UserIdleSeconds() > SleepAfterSeconds;
+            if (idle != _userIdle)
+            {
+                _userIdle = idle;
+                _bus.Publish(PetEvent.Now(idle ? "user.idle" : "user.back"));
+            }
             _refreshRate = FrameClock.RefreshRate(Screen.FromPoint(new Point((int)_clawd.X, (int)_clawd.Y)));
             // Out of the way of full-screen games and videos (cheap check; full game handling is M4).
             var fullScreen = Native.SomethingIsFullScreen();
@@ -151,6 +179,19 @@ public sealed class PetWindow : Form
             Pace.Busy => 30,
             _ => 10,
         };
+    }
+
+    /// <summary>Hands queued events to the brain, lets it think, and starts any new move it picked.</summary>
+    private void Think(double now)
+    {
+        while (_events.TryDequeue(out var e)) _brain.Handle(e);
+        _brain.Tick(DateTimeOffset.Now);
+
+        var choice = _brain.Current;
+        var id = choice?.Id ?? 0;
+        if (id == _performing) return;
+        _performing = id;
+        _clawd.Perform(choice?.Move ?? Moves.Idle, choice?.Variant ?? Variants.Normal, now);
     }
 
     private void Render()
@@ -221,23 +262,71 @@ public sealed class PetWindow : Form
     }
 
     private static readonly string[] ZGlyph = ["####", "..#.", ".#..", "####"];
+    private static readonly string[] HeartGlyph = [".#.#.", "#####", ".###.", "..#.."];
+    private static readonly string[] SweatGlyph = [".#", "##", "##"];
+    private static readonly string[] SparkGlyph = ["#", "#", "#", ".", "#"];
+    private static readonly string[] StarGlyph = [".#.", "###", ".#."];
+    private static readonly string[] NoteGlyph = ["..##", "..#.", ".##.", ".##."];
+    private static readonly string[] BubbleGlyph = [".#.", "#.#", ".#."];
 
     private void DrawParticle(Graphics g, Particle p, int originX, int originY, int s)
     {
         var fade = 1 - p.Age / p.Life;
         var x = (float)Math.Round(p.X - originX);
         var y = (float)Math.Round(p.Y - originY);
-        if (p.Kind == ParticleKind.Dust)
+        var glyphPixel = Math.Max(1, (s + 1) / 2);
+        var late = (int)(255 * Math.Min(1, fade * 3)); // solid, fading out over the last third
+
+        switch (p.Kind)
         {
-            _brush.Color = Color.FromArgb((int)(200 * fade), 0xD8, 0xCF, 0xC4);
-            g.FillRectangle(_brush, x, y, s, s);
-            return;
+            case ParticleKind.Dust:
+                Fill(g, x, y, s, 200 * fade, _palette['g']);
+                break;
+            case ParticleKind.Puff:
+                Fill(g, x, y, s, 170 * fade, _palette['g']);
+                break;
+            case ParticleKind.Confetti:
+                Fill(g, x, y, s, late, p.Colour);
+                break;
+            case ParticleKind.Z:
+                // The z grows as it floats up.
+                Glyph(g, ZGlyph, x, y, Math.Max(1, s / 2) * (p.Age < 0.8 ? 1 : 2), 230 * Math.Min(1, fade * 1.5), _palette['z']);
+                break;
+            case ParticleKind.Heart:
+                Glyph(g, HeartGlyph, x, y, glyphPixel, late, _palette['p']);
+                break;
+            case ParticleKind.Sweat:
+                Glyph(g, SweatGlyph, x, y, glyphPixel, late, _palette['b']);
+                break;
+            case ParticleKind.Spark:
+                Glyph(g, SparkGlyph, x, y, glyphPixel, late, _palette['y']);
+                break;
+            case ParticleKind.Star:
+                Glyph(g, StarGlyph, x, y, glyphPixel, late, _palette['y']);
+                break;
+            case ParticleKind.Note:
+                Glyph(g, NoteGlyph, x, y, glyphPixel, late, _palette['v']);
+                break;
+            case ParticleKind.Bubble:
+                Glyph(g, BubbleGlyph, x, y, glyphPixel, Math.Min(190, late), _palette['b']);
+                break;
         }
-        _brush.Color = Color.FromArgb((int)(230 * Math.Min(1, fade * 1.5)), 0x8C, 0x8C, 0xA8);
-        var zs = Math.Max(1, s / 2) * (p.Age < 0.8 ? 1 : 2); // the z grows as it floats up
-        for (var row = 0; row < 4; row++)
-            for (var col = 0; col < 4; col++)
-                if (ZGlyph[row][col] == '#') g.FillRectangle(_brush, x + col * zs, y + row * zs, zs, zs);
+    }
+
+    private void Fill(Graphics g, float x, float y, int size, double alpha, uint argb)
+    {
+        _brush.Color = Color.FromArgb((int)Math.Clamp(alpha, 0, 255), Color.FromArgb((int)argb));
+        g.FillRectangle(_brush, x, y, size, size);
+    }
+
+    private void Glyph(Graphics g, string[] glyph, float x, float y, int pixel, double alpha, uint argb)
+    {
+        _brush.Color = Color.FromArgb((int)Math.Clamp(alpha, 0, 255), Color.FromArgb((int)argb));
+        var w = glyph[0].Length * pixel;
+        var h = glyph.Length * pixel;
+        for (var row = 0; row < glyph.Length; row++)
+            for (var col = 0; col < glyph[row].Length; col++)
+                if (glyph[row][col] == '#') g.FillRectangle(_brush, x - w / 2f + col * pixel, y - h / 2f + row * pixel, pixel, pixel);
     }
 
     private void EnsureSurface(int w, int h)
@@ -321,6 +410,7 @@ public sealed class PetWindow : Form
     {
         if (disposing)
         {
+            _subscription.Dispose();
             _clock.Dispose();
             _sprite.Dispose();
             _crisp.Dispose();

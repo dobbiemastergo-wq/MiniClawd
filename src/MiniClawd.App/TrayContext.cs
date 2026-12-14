@@ -1,22 +1,27 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using MiniClawd.Body;
+using MiniClawd.Brain;
 
 namespace MiniClawd.App;
 
-/// <summary>The app's home: the tray icon and its menu, and Mini Clawd himself.</summary>
+/// <summary>The app's home: the tray icon and its menu, his brain, and Mini Clawd himself.</summary>
 internal sealed class TrayContext : ApplicationContext
 {
     private readonly NotifyIcon _tray;
     private readonly Icon _icon;
     private readonly ContextMenuStrip _menu = new();
-    private readonly PetWindow _pet = new();
+    private readonly EventBus _bus = new();
+    private readonly PetBrain _brain = new(DefaultCatalogue.Create(), DateTimeOffset.Now);
+    private readonly PetWindow _pet;
+    private DebugWindow? _debug;
     private readonly ToolStripMenuItem _show;
     private readonly ToolStripMenuItem[] _sizes;
 
     public TrayContext()
     {
         _icon = CrabIcon(SystemInformation.SmallIconSize.Width);
+        _pet = new PetWindow(_brain, _bus);
 
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(2) ?? "dev";
         _menu.Items.Add(new ToolStripMenuItem($"Mini Clawd {version}") { Enabled = false });
@@ -33,7 +38,7 @@ internal sealed class TrayContext : ApplicationContext
         _menu.Items.Add(size);
 
         _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add(new ToolStripMenuItem("Debug window (coming soon)") { Enabled = false });
+        _menu.Items.Add("Debug window", null, (_, _) => ShowDebug());
         _menu.Items.Add(new ToolStripMenuItem("Settings (coming soon)") { Enabled = false });
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("Quit", null, (_, _) => ExitThread());
@@ -42,6 +47,14 @@ internal sealed class TrayContext : ApplicationContext
 
         _pet.MenuRequested += (_, at) => _menu.Show(at);
         _pet.Show();
+    }
+
+    private void ShowDebug()
+    {
+        _debug ??= new DebugWindow(_brain, _bus);
+        _debug.Show();
+        if (_debug.WindowState == FormWindowState.Minimized) _debug.WindowState = FormWindowState.Normal;
+        _debug.Activate();
     }
 
     private void SetShown(bool shown)
@@ -58,6 +71,7 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _debug?.Dispose();
         _pet.Close();
         _pet.Dispose();
         _tray.Visible = false;

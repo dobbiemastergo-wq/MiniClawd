@@ -21,26 +21,64 @@ foreach (var file in Directory.GetFiles(Path.Combine("art", "sprites"), "icon*.t
     bmp.Save(Path.Combine(outDir, name + ".png"), ImageFormat.Png);
 }
 
-// Clawd poses from the part sheet, side by side.
-var clawd = ClawdArt.Parse(File.ReadAllText(Path.Combine("art", "sprites", "clawd.txt")), Art.Palette);
-ClawdLook[] poses =
+// Clawd poses from the part sheet and props, in rows.
+var clawd = ClawdArt.Parse(File.ReadAllText(Path.Combine("art", "sprites", "clawd.txt")), Art.Palette,
+    File.ReadAllText(Path.Combine("art", "sprites", "props.txt")));
+var hang = new LegTip(0, 9);
+var swing = new LegTip(5, 7);
+ClawdLook[][] rows =
 [
-    new(), new(Eyes: EyeStyle.Blink), new(LookX: -1), new(LookX: 1, LookY: -1),
-    new(Legs: LegPose.Walk1), new(Legs: LegPose.Walk2),
-    new(ArmPose.Up, LegPose.Dangle1, EyeStyle.Wide), new(ArmPose.Up, LegPose.Dangle2, EyeStyle.Wide),
-    new(ArmPose.Down, LegPose.Tuck), new(ArmPose.Down, LegPose.Tuck, EyeStyle.Closed), new(Legs: LegPose.Splay),
+    [
+        new(), new(Eyes: EyeStyle.Blink), new(LookX: -1), new(LookX: 1, LookY: -1),
+        new(Legs: LegPose.Walk1), new(Legs: LegPose.Walk2),
+        new(ArmPose.Up, LegPose.Dangle1, EyeStyle.Wide), new(ArmPose.Up, LegPose.Dangle2, EyeStyle.Wide),
+        new(ArmPose.Down, LegPose.Tuck), new(ArmPose.Down, LegPose.Tuck, EyeStyle.Closed), new(Legs: LegPose.Splay),
+    ],
+    [
+        new(ArmPose.Up, Eyes: EyeStyle.Happy), new(Eyes: EyeStyle.Dizzy), new(RightArm: ArmPose.Up, Eyes: EyeStyle.Happy),
+        new(ArmPose.Up, Eyes: EyeStyle.Wide, Tips: new LegTips(hang, hang, hang, hang)),
+        new(ArmPose.Up, Eyes: EyeStyle.Wide, Tips: new LegTips(swing, swing, swing, swing)),
+        new(Toy: Toy.Juggle, Anim: 0, LookY: -1), new(Toy: Toy.Juggle, Anim: 20, LookY: -1, Arms: ArmPose.Up),
+        new(Toy: Toy.Yoyo, Anim: 8, LookX: 1, LookY: 1),
+        new(Prop: "wand", RightArm: ArmPose.Up, LookX: 1, LookY: -1),
+        new(ArmPose.Up, Legs: LegPose.Tuck, Eyes: EyeStyle.Closed),
+    ],
+    [
+        // Laptop: wind-up, fetch it folded, open it, put it down, turn, sit and type.
+        new(Eyes: EyeStyle.Blink, LookX: -1),
+        new(ArmPose.Up, RightArm: ArmPose.Out, Prop: "laptop.folded", LookX: -1, LookY: -1),
+        new(ArmPose.Up, RightArm: ArmPose.Out, Prop: "laptop.half", LookX: -1, LookY: -1),
+        new(Prop: "laptop.open", PropDY: 2, LookX: -1),
+        new(ArmPose.Reach, LegPose.TurnStand, Prop: "laptop.open", PropDY: 2, LookX: -1, Turned: true),
+        new(ArmPose.Type1, LegPose.TurnSit, Prop: "laptop.open", LookX: -1, Turned: true),
+        new(ArmPose.Type2, LegPose.TurnSit, Prop: "laptop.open2", LookX: -1, Turned: true),
+        new(ArmPose.Reach, LegPose.TurnSit, Prop: "laptop.open", LookX: -1, LookY: -1, Turned: true),
+        new(ArmPose.Type1, LegPose.TurnSit, Prop: "laptop.open", LookX: -1, Turned: true, Flip: true),
+    ],
+    [
+        new(ArmPose.Lift, LegPose.TurnSit, Prop: "book.side", LookX: -1, Turned: true),
+        new(ArmPose.Lift, LegPose.TurnSit, Prop: "book.side2", LookX: -1, LookY: 1, Turned: true),
+        new(ArmPose.Reach, LegPose.TurnSit, Prop: "mug.side", LookX: -1, Turned: true),
+        new(ArmPose.Lift, LegPose.TurnSit, Prop: "mug.side.sip", Eyes: EyeStyle.Closed, LookX: -1, Turned: true),
+        new(ArmPose.Type1, LegPose.TurnSit, Prop: "game.side", LookX: -1, LookY: 1, Turned: true),
+        new(ArmPose.Type2, LegPose.TurnSit, Prop: "game.side2", LookX: -1, LookY: 1, Turned: true, Flip: true),
+        new(ArmPose.Up, Prop: "headphones", PropDY: -3, LookY: -1),
+        new(ArmPose.Down, LegPose.Tuck, Prop: "headphones", Eyes: EyeStyle.Happy),
+    ],
 ];
 var buffer = new uint[clawd.Width * clawd.Height];
-using (var sheet = new Bitmap(poses.Length * (clawd.Width + 2) * scale, clawd.Height * scale))
+var columns = rows.Max(r => r.Length);
+using (var sheet = new Bitmap(columns * (clawd.Width + 2) * scale, rows.Length * (clawd.Height + 2) * scale))
 using (var g = Graphics.FromImage(sheet))
 {
     g.Clear(Color.FromArgb(40, 40, 40));
-    for (var i = 0; i < poses.Length; i++)
-    {
-        clawd.Compose(poses[i], buffer);
-        using var frame = Art.ToBitmap(buffer, clawd.Width, clawd.Height, scale);
-        g.DrawImageUnscaled(frame, i * (clawd.Width + 2) * scale, 0);
-    }
+    for (var r = 0; r < rows.Length; r++)
+        for (var i = 0; i < rows[r].Length; i++)
+        {
+            clawd.Compose(rows[r][i], buffer);
+            using var frame = Art.ToBitmap(buffer, clawd.Width, clawd.Height, scale);
+            g.DrawImageUnscaled(frame, i * (clawd.Width + 2) * scale, r * (clawd.Height + 2) * scale);
+        }
     sheet.Save(Path.Combine(outDir, "clawd-poses.png"), ImageFormat.Png);
 }
 Console.WriteLine($"previews -> {outDir}");

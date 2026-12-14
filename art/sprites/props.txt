@@ -1,0 +1,92 @@
+# Mini Clawd's props: original pixel drawings, layered over his body (sprites/clawd.txt).
+# "@name x y" starts a prop; its top-left pixel goes at canvas column x, row y of the clawd sheet
+# (may be negative or past the edge: the canvas has room around it). Rows can be any width.
+# Sitting props assume his sitting pose: feet on row 14, body rows 3-12.
+
+# Music: headphones over his head.
+@headphones 2 0
+.....GGGGGGGG.....
+...GG........GG...
+..G............G..
+KK..............KK
+KK..............KK
+KK..............KK
+
+# Bubble wand, held up in his right hand.
+@wand 19 -3
+.bb.
+b..b
+b..b
+.bb.
+.y..
+.y..
+.y..
+
+# ---- Side-view props, for when he's turned to the left (all mirrored when he faces right) -----
+# Laptop: closed in his raised hand, half open, then open on the ground beside him.
+# Ground props are drawn for sitting (ground on row 14); standing shifts them 2 rows down in code.
+@laptop.folded -4 2
+GGGGG
+.KKK.
+
+@laptop.half -4 -2
+G....
+G....
+G....
+GGGGG
+
+@laptop.open -8 8
+G.........
+.G........
+.GL.......
+..GL......
+..G.......
+...GGGGGGG
+
+@laptop.open2 -8 8
+G.........
+.GL.......
+.G........
+..G.......
+..GL......
+...GGGGGGG
+
+# A book held up to read; book.side2 turns a page.
+@book.side -1 3
+.W
+rW
+rWW
+rWW
+rW
+r
+
+@book.side2 -1 2
+..W
+.W
+rW
+rWW
+rW
+rW
+r
+
+# A mug in his front hand, then raised for a sip.
+@mug.side -2 7
+WWW
+WWWW
+WWW
+
+@mug.side.sip -1 4
+WWW
+WWWW
+.WW
+
+# A handheld game held low in front; game.side2 is on-screen action.
+@game.side -1 9
+vv
+vL
+vv
+
+@game.side2 -1 9
+vv
+vc
+vv

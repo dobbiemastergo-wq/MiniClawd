@@ -79,15 +79,18 @@ MiniClawd/
 ## 4. The body
 
 ### Sprites and animation
-- Canvas 22×18 sprite pixels (body 16×10), drawn as a part sheet in `art/sprites/clawd.txt`: body, arm poses (out, up, down) and leg poses (stand, walk, dangle, tuck, splay) are layered per frame. Scaled by a whole number: Small/Medium/Large = 2/3/4 screen pixels per sprite pixel at 100% display scaling, times the monitor's DPI.
+- Canvas 22×18 sprite pixels (body 16×10), drawn as a part sheet in `art/sprites/clawd.txt`, with room around it for props (`art/sprites/props.txt`, placed by sheet coordinates): body, arm poses (out, up, down) and leg poses (stand, walk, dangle, tuck, splay) are layered per frame. Scaled by a whole number: Small/Medium/Large = 2/3/4 screen pixels per sprite pixel at 100% display scaling, times the monitor's DPI.
 - **Animation states:** idle, blink, look around, hop, walk, run, sit, sleep, held (dangling), falling, land/squish, dance, panic, celebrate, typing, peek.
 - **Prop layers:** headphones, sunglasses, hard hat, reading glasses, magnifying glass, binoculars, pencil/hammer, mini terminal, popcorn, coffee, pajama cap, wizard hat (Opus), headband (Sonnet), etc.
 - **Effects:** sweat drop, hearts, confetti, sparkles, "zzz", thought dots, camera flash, dust puffs on landing.
-- Eyes are a separate layer, so they can follow the cursor during any animation.
+- Eyes are a separate layer, so they can follow the cursor during any animation. Eye styles: open, blink, closed, wide, happy (^ ^), dizzy (x x).
+- Arms can differ per side (one-arm wave, sipping coffee). Juggling balls and the yo-yo are drawn in code because they move every frame.
+- **Activities with props are staged**, the way the in-app Clawd opens its laptop (studied from your screen recording; every pixel here is our own): a short wind-up, the prop appears in his raised hand with a puff (the laptop folded, then opening), it goes down beside him, he turns three-quarters and sits to use it, and at the end the same steps run backwards before he does anything else. Props in these scenes are thin side-view drawings next to him rather than blocks in front of him.
+- **Three-quarter view:** a narrower front face, a darker side face, eyes moved forward, one front arm (reach, two typing poses, lifted to his face) and the back legs in the side colour. Drawn facing left and mirrored to face right; he turns toward the side with room for the laptop.
 
 ### Dragging (like the in-app Clawd)
 - Grab anywhere on his body; he follows the cursor exactly.
-- While held: legs wiggle and he tilts toward the direction of movement.
+- While held: legs swing on simple physics and he tilts toward the direction of movement. Each leg tip is a small pendulum hanging from its hip, so the legs trail behind when you swing him, hang straight down when he tilts, and kick a little now and then. They keep swinging while he flies.
 - On release: falls, lands on whatever is under him, squishes and shakes off.
 - **Throwing:** the release speed comes from the last ~100 ms of drag; he flies and bounces off screen edges.
 - The in-app Clawd can't be studied with screenshots: the Claude app never lets Claude capture or control its own window. The drag feel is tuned from your feedback instead: the grab point stays exactly under the cursor, he swings around it on an under-damped spring (so he overshoots and wobbles a little), legs kick, arms go up, eyes go wide. A click without moving is a "poke": a startled little hop.
@@ -98,7 +101,7 @@ MiniClawd/
 - Multi-monitor and per-monitor DPI support.
 - If the window under him moves he rides along; if it closes or minimizes he falls.
 - Only normal app windows count (what Alt-Tab shows): tool windows, overlays (click-through), cloaked windows (other virtual desktops) and edges too close to a monitor's top (maximized windows) are skipped.
-- Until the brain lands (M2), the body runs a simple idle life of its own: idle, blink, look at the cursor when it's near, walk (sometimes off the edge), sit, hop, sleep after 2 minutes without input (with floating z's).
+- Since M2 the brain decides what he does; the body only plays moves (walk, sit, dance, juggle…) and reports what happens to it (`pet.grabbed`, `pet.poked`, `pet.thrown`, `pet.dropped`, `pet.landed`, `pet.crashed` after two or more bounces, `pet.fell`). A poke leaves him where he stood; the brain decides whether he hops or huffs.
 
 ### Performance budget
 - Held or flying: the monitor's refresh rate (capped at 144 fps), from a high-resolution frame clock on its own thread (WinForms timers top out around 64 Hz). Walking, landing, settling: 30 fps. Calm or asleep: 10 fps. Hidden: 0 fps. (`MINICLAWD_FPS_LOG=<file>` logs the real frame rate.)
@@ -116,8 +119,17 @@ MiniClawd/
   - Many errors → nervous. Late night → low energy. Too much poking → grumpy. Music and celebrations → happy.
   - Mood picks *which version* of a reaction plays (e.g. a grumpy celebration is a half-hearted clap).
 - **Combos:** music + fast typing → headbanging while hammering. Claude editing + you idle → he supervises with a hard hat.
-- **Boredom:** when nothing happens, he makes up his own things to do: wander, nap, explore window edges.
-- **Debug window:** a live list of events and the brain's choices (hidden; open it from the tray). Essential for tuning.
+- **Boredom:** when nothing happens, he makes up his own things to do: wander, explore window edges, sit, look around, hop, nap, and idle activities with props: juggling, yo-yo, reading a book, chilling on his laptop, a coffee break, listening to music on headphones, a handheld game, blowing bubbles, stretching. Mood weighs the pick (tired → nap, coffee, reading; energetic → wander, juggle, yo-yo; happy → music, bubbles).
+- **Debug window:** a live list of events and the brain's choices (hidden; open it from the tray). Essential for tuning. It also shows what he's doing and why, has sliders to set his mood, a Stop button, the poke menu, and a Do menu that starts any reaction on the spot.
+
+### How it's built (M2)
+- `PetBrain` in `MiniClawd.Brain` (pure .NET, unit-tested) handles one event at a time on the pet's UI thread; sensors publish on the `EventBus` from any thread and the pet window queues them.
+- A **reaction** has triggers (or a combo: `AllOf` event types seen within 5 s), priority 0–100, a cooldown, a duration (or `EndsOn` events, e.g. sleep ends on `user.back`), interruptible yes/no, and the mood variants it has. The same reaction firing again while it plays extends it (music keeps playing → he keeps dancing).
+- **Cooldowns:** per reaction (from when it started) and per event type (from when that type last started a reaction).
+- **Mood rules** push mood on every event, even when he doesn't react. Mood drifts back to rest with a 3-minute time constant; energy's rest level follows the clock (low from 23:00 to 06:00).
+- **Variants:** grumpy (grumpiness > 0.6), nervous (> 0.6), sleepy (energy < 0.25), happy (> 0.7), else normal. About five quick pokes make him grumpy: he huffs instead of hopping.
+- **You idle:** after 2 minutes without input the pet publishes `user.idle` (he falls asleep), then `user.back` (he wakes with a hop). Only the time since the last input is read.
+- Event names for later milestones (`claude.done`, `audio.beat`, `keyboard.fast`, `camera.on`, …) are already in the catalogue, so every reaction can be tried from the poke menu now.
 
 ## 6. Claude reactions
 
@@ -260,7 +272,7 @@ Everything lives in the public GitHub repository `MiniClawd`.
 - **Public-safe:** no personal paths, emails or machine details in code, commits or issues. Files are checked for keys and secrets before every push.
 - **Issues:** one issue per milestone, with a checklist of its parts, plus separate issues for each risk from section 12. Labels: `body`, `brain`, `claude`, `sensors`, `ai`, `settings`, `bug`, `idea`.
 - **Project board:** columns To do → In progress → Done, so you can see where he's at.
-- **Branches + pull requests:** each milestone is built on its own branch (`m1-body`, `m2-brain`, …) and lands through a pull request that closes its issue. The PR description says what changed and how to try it. Nothing is merged without your OK.
+- **Branches + pull requests:** each milestone is built on its own branch (`m1-body`, `m2-brain`, …) and lands through a pull request that closes its issue. The PR description says what changed and how to try it. Once you're happy with how the milestone feels, the GitHub side runs on its own: push, PR, CI fixes, merge when checks pass, release and board update.
 - **Automatic checks (GitHub Actions):** every push builds the app and runs the tests on a Windows machine, so a broken build shows up right away.
 - **Releases:** each finished milestone publishes a downloadable `MiniClawd.exe` on the repository's Releases page, tagged `v0.1`, `v0.2`, … Publishing a release triggers `release.yml`, which builds the self-contained single-file exe on a clean runner and attaches it, so no local paths end up in the binary.
 - **Ideas later:** new reaction ideas go in as issues labelled `idea`.

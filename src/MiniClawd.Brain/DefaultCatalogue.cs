@@ -1,0 +1,152 @@
+namespace MiniClawd.Brain;
+
+/// <summary>The body's moves: what a <see cref="Reaction.Move"/> can be.</summary>
+public static class Moves
+{
+    public const string Idle = "idle", Look = "look", Walk = "walk", Explore = "explore", Sit = "sit", Sleep = "sleep",
+        Hop = "hop", Startle = "startle", Dizzy = "dizzy", Celebrate = "celebrate", Dance = "dance",
+        Headbang = "headbang", Nervous = "nervous", Wave = "wave", Curious = "curious", Shy = "shy",
+        Happy = "happy", Held = "held",
+        // Idle activities with props, for when he's bored.
+        Juggle = "juggle", Yoyo = "yoyo", Read = "read", Laptop = "laptop", Coffee = "coffee", Music = "music",
+        Game = "game", Bubbles = "bubbles", Stretch = "stretch";
+
+    public static readonly IReadOnlyList<string> All =
+        [Idle, Look, Walk, Explore, Sit, Sleep, Hop, Startle, Dizzy, Celebrate, Dance, Headbang, Nervous, Wave,
+         Curious, Shy, Happy, Held, Juggle, Yoyo, Read, Laptop, Coffee, Music, Game, Bubbles, Stretch];
+}
+
+/// <summary>
+/// The reactions he knows. Event names follow docs/PLAN.md; the ones from later milestones (Claude
+/// Code, sensors) can already be fired from the debug window's poke menu.
+/// </summary>
+public static class DefaultCatalogue
+{
+    private static TimeSpan S(double seconds) => TimeSpan.FromSeconds(seconds);
+
+    public static Catalogue Create() => new()
+    {
+        ComboWindow = S(5),
+
+        Reactions =
+        [
+            // ---- His own body ------------------------------------------------------------------
+            new("grabbed", Moves.Held)
+            {
+                Triggers = ["pet.grabbed"], EndsOn = ["pet.poked", "pet.thrown", "pet.dropped"],
+                Priority = 100, Interruptible = false, MaxDuration = TimeSpan.FromMinutes(5),
+            },
+            new("poked", Moves.Startle)
+            {
+                Triggers = ["pet.poked"], Priority = 40, Duration = S(1.2),
+                Variants = [Variants.Grumpy, Variants.Nervous],
+            },
+            new("dizzy", Moves.Dizzy)
+            {
+                Triggers = ["pet.crashed"], Priority = 50, Duration = S(2.2), Variants = [Variants.Grumpy],
+            },
+
+            // ---- You -----------------------------------------------------------------------------
+            new("sleep", Moves.Sleep)
+            {
+                Triggers = ["user.idle"], EndsOn = ["user.back"], Priority = 25, MaxDuration = TimeSpan.FromHours(12),
+            },
+            new("wake up", Moves.Hop)
+            {
+                Triggers = ["user.back"], Priority = 60, Duration = S(1.2), Variants = [Variants.Sleepy],
+            },
+            new("play with the mouse", Moves.Happy)
+            {
+                Triggers = ["mouse.wiggle"], Priority = 10, Duration = S(2.5), Variants = [Variants.Grumpy],
+            },
+            new("hide", Moves.Shy)
+            {
+                Triggers = ["camera.on", "mic.on"], EndsOn = ["camera.off", "mic.off"], Priority = 60,
+                MaxDuration = TimeSpan.FromHours(4),
+            },
+
+            // ---- Claude Code (M3) -------------------------------------------------------------------
+            new("hello", Moves.Wave)
+            {
+                Triggers = ["claude.session.start"], Priority = 45, Duration = S(2.5), Cooldown = S(30),
+                Variants = [Variants.Grumpy, Variants.Sleepy],
+            },
+            new("celebrate", Moves.Celebrate)
+            {
+                Triggers = ["claude.done"], Priority = 70, Duration = S(3),
+                Variants = [Variants.Grumpy, Variants.Sleepy, Variants.Happy],
+            },
+            new("wave for attention", Moves.Wave)
+            {
+                Triggers = ["claude.waiting"], Priority = 80, Duration = S(6), EndsOn = ["claude.prompt"],
+                Variants = [Variants.Grumpy, Variants.Sleepy],
+            },
+            new("oh no", Moves.Nervous)
+            {
+                Triggers = ["claude.error", "app.error", "app.crashed"], Priority = 90, Duration = S(2.5),
+                Interruptible = false, Variants = [Variants.Grumpy, Variants.Nervous],
+            },
+
+            // ---- The PC (M4-M6) ---------------------------------------------------------------------
+            new("dance", Moves.Dance)
+            {
+                Triggers = ["audio.beat"], Priority = 35, Duration = S(4),
+                Variants = [Variants.Grumpy, Variants.Sleepy, Variants.Happy],
+            },
+            new("headbang", Moves.Headbang)
+            {
+                AllOf = ["audio.beat", "keyboard.fast"], Priority = 55, Duration = S(4),
+            },
+            new("curious", Moves.Curious)
+            {
+                Triggers = ["window.opened", "clipboard.copied", "file.downloaded", "device.plugged"],
+                Priority = 20, Duration = S(2), Cooldown = S(6), Variants = [Variants.Grumpy, Variants.Sleepy],
+            },
+
+            // ---- Boredom: what he does when nothing happens -------------------------------------------
+            new("wander", Moves.Walk) { Duration = S(10), Boredom = m => 0.15 + 0.35 * m.Energy },
+            new("explore an edge", Moves.Explore) { Duration = S(10), Boredom = m => 0.04 + 0.08 * m.Energy },
+            new("sit", Moves.Sit) { Duration = S(4), DurationSpread = S(8), Boredom = _ => 0.2 },
+            new("look around", Moves.Look) { Duration = S(3), DurationSpread = S(3), Boredom = _ => 0.2 },
+            new("hop", Moves.Hop) { Duration = S(1.2), Boredom = m => 0.03 + 0.07 * m.Energy * m.Happiness * 2 },
+            new("nap", Moves.Sleep)
+            {
+                Duration = S(20), DurationSpread = S(25), Boredom = m => Math.Max(0, 0.4 - m.Energy) * 1.2,
+            },
+            new("juggle", Moves.Juggle) { Duration = S(6), DurationSpread = S(5), Boredom = m => 0.04 + 0.08 * m.Energy },
+            new("yo-yo", Moves.Yoyo) { Duration = S(5), DurationSpread = S(4), Boredom = m => 0.03 + 0.06 * m.Energy },
+            new("read a book", Moves.Read) { Duration = S(12), DurationSpread = S(15), Boredom = m => 0.08 + 0.04 * (1 - m.Energy) },
+            new("on his laptop", Moves.Laptop) { Duration = S(12), DurationSpread = S(18), Boredom = _ => 0.09 },
+            new("coffee break", Moves.Coffee) { Duration = S(9), DurationSpread = S(8), Boredom = m => 0.05 + 0.08 * (1 - m.Energy) },
+            new("listen to music", Moves.Music) { Duration = S(10), DurationSpread = S(10), Boredom = m => 0.06 + 0.06 * m.Happiness },
+            new("play a game", Moves.Game) { Duration = S(10), DurationSpread = S(10), Boredom = _ => 0.07 },
+            new("blow bubbles", Moves.Bubbles) { Duration = S(6), DurationSpread = S(5), Boredom = m => 0.04 + 0.06 * m.Happiness },
+            new("stretch", Moves.Stretch) { Duration = S(2.6), Boredom = _ => 0.06 },
+        ],
+
+        MoodRules =
+        [
+            new("pet.poked", new(Happiness: -0.02, Grumpiness: 0.15)),
+            new("pet.grabbed", new(Nervousness: 0.02)),
+            new("pet.thrown", new(Happiness: 0.06, Nervousness: 0.04)),
+            new("pet.crashed", new(Nervousness: 0.08, Grumpiness: 0.06)),
+            new("pet.fell", new(Nervousness: 0.05)),
+            new("user.back", new(Energy: 0.05)),
+            new("mouse.wiggle", new(Happiness: 0.03)),
+            new("claude.done", new(Happiness: 0.15, Nervousness: -0.1, Grumpiness: -0.05)),
+            new("claude.waiting", new(Nervousness: 0.03)),
+            new("claude.error", new(Happiness: -0.05, Nervousness: 0.15)),
+            new("app.error", new(Happiness: -0.05, Nervousness: 0.15)),
+            new("app.crashed", new(Happiness: -0.05, Nervousness: 0.2)),
+            new("audio.beat", new(Energy: 0.01, Happiness: 0.01)),
+            new("keyboard.fast", new(Energy: 0.005)),
+        ],
+
+        EventCooldowns = new Dictionary<string, TimeSpan>
+        {
+            ["mouse.wiggle"] = S(20),
+            ["window.opened"] = S(4),
+            ["clipboard.copied"] = S(4),
+        },
+    };
+}
