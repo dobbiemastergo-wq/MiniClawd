@@ -8,3 +8,14 @@ k 1B1B1F  eyes
 w FFFFFF  eye glint
 g D8CFC4  dust
 z 8C8CA8  sleep z
+W F2EEE6  paper, mug
+K 3B3B45  gadget dark
+G 6A6A78  gadget light
+L 8FE3FF  screen glow
+r C8453A  book cover
+n 6B4226  coffee
+y FFD84A  yellow (sparkles, stars, juggling ball)
+b 7EC8F0  blue (sweat, bubbles, juggling ball)
+p F27BA5  pink (hearts, juggling ball)
+c 6FD08C  green (confetti)
+v A98BF0  violet (confetti, handheld game)

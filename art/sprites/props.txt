@@ -1,0 +1,71 @@
+# Mini Clawd's props: original pixel drawings, layered over his body (sprites/clawd.txt).
+# "@name x y" starts a prop; its top-left pixel goes at canvas column x, row y of the clawd sheet
+# (may be negative or past the edge: the canvas has room around it). Rows can be any width.
+# Sitting props assume his sitting pose: feet on row 14, body rows 3-12.
+
+# Reading, sitting: a red book held in his lap. book2 has a page turning.
+@book 7 8
+WWWWWWWW
+rrrrrrrr
+rryyyyrr
+rrrrrrrr
+rrrrrrrr
+
+@book2 7 7
+.....WW.
+WWWWWWWW
+rrrrrrrr
+rryyyyrr
+rrrrrrrr
+rrrrrrrr
+
+# Chilling on his computer, sitting: we see the back of the lid; he peeks over it.
+@laptop 4 8
+..GGGGGGGGGG..
+..GKKKKKKKKG..
+..GKKKLLKKKG..
+..GKKKKKKKKG..
+..GGGGGGGGGG..
+GGGGGGGGGGGGGG
+
+# Coffee, sitting: mug in his right hand, then raised for a sip.
+@mug 21 6
+nnn.
+WWWW
+WWW.
+WWW.
+
+@mug.sip 18 3
+nnn
+WWW
+WWW
+
+# Music: headphones over his head.
+@headphones 2 0
+.....GGGGGGGG.....
+...GG........GG...
+..G............G..
+KK..............KK
+KK..............KK
+KK..............KK
+
+# Handheld game, sitting. game2 is a frame of on-screen action.
+@game 7 9
+vvvvvvvv
+vLLLLLLv
+vKvvvvyv
+
+@game2 7 9
+vvvvvvvv
+vLcLLyLv
+vKvvvvyv
+
+# Bubble wand, held up in his right hand.
+@wand 19 -3
+.bb.
+b..b
+b..b
+.bb.
+.y..
+.y..
+.y..

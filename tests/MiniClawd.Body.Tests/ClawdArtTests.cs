@@ -20,6 +20,8 @@ public class ClawdArtTests
         { ArmPose.Up, LegPose.Stand, EyeStyle.Wide },
         { ArmPose.Down, LegPose.Tuck, EyeStyle.Closed },
         { ArmPose.Out, LegPose.Splay, EyeStyle.Blink },
+        { ArmPose.Up, LegPose.Stand, EyeStyle.Happy },
+        { ArmPose.Out, LegPose.Stand, EyeStyle.Dizzy },
     };
 
     [Theory, MemberData(nameof(SymmetricLooks))]
@@ -40,6 +42,64 @@ public class ClawdArtTests
         var (_, feetY) = ClawdArt.Feet(LegPose.Stand);
         var lowestRow = Enumerable.Range(0, _art.Height).Last(y => Enumerable.Range(0, _art.Width).Any(x => px[y * _art.Width + x] != 0));
         Assert.Equal(feetY, lowestRow + 1);
+    }
+
+    [Fact]
+    public void Props_sheet_has_every_prop_the_code_uses()
+    {
+        string[] needed = ["book", "book2", "laptop", "mug", "mug.sip", "headphones", "game", "game2", "wand"];
+        Assert.All(needed, n => Assert.Contains(n, _art.PropNames));
+    }
+
+    [Fact]
+    public void Props_and_toys_stay_inside_the_frame()
+    {
+        var px = new uint[_art.Width * _art.Height];
+        foreach (var prop in _art.PropNames) _art.Compose(new ClawdLook(Prop: prop), px);
+        for (var f = 0; f < ClawdArt.JuggleFrames; f++) _art.Compose(new ClawdLook(Toy: Toy.Juggle, Anim: f), px);
+        for (var f = 0; f < ClawdArt.YoyoFrames; f++) _art.Compose(new ClawdLook(Toy: Toy.Yoyo, Anim: f), px);
+    }
+
+    [Fact]
+    public void Props_change_the_frame()
+    {
+        var plain = new uint[_art.Width * _art.Height];
+        var with = new uint[_art.Width * _art.Height];
+        _art.Compose(new ClawdLook(), plain);
+        foreach (var prop in _art.PropNames)
+        {
+            _art.Compose(new ClawdLook(Prop: prop), with);
+            Assert.NotEqual(plain, with);
+        }
+    }
+
+    [Fact]
+    public void Swinging_legs_hanging_straight_match_the_standing_legs()
+    {
+        var hanging = new LegTip(0, 9);
+        var swung = new uint[_art.Width * _art.Height];
+        var stand = new uint[_art.Width * _art.Height];
+        _art.Compose(new ClawdLook(Tips: new LegTips(hanging, hanging, hanging, hanging)), swung);
+        _art.Compose(new ClawdLook(Legs: LegPose.Stand), stand);
+
+        // Same columns, one row longer (they hang a pixel lower than he stands).
+        var w = _art.Width;
+        for (var y = 0; y < _art.Height - 1; y++)
+            for (var x = 0; x < w; x++)
+                if (stand[y * w + x] != 0) Assert.NotEqual(0u, swung[y * w + x]);
+    }
+
+    [Fact]
+    public void Swinging_legs_follow_their_tips()
+    {
+        var px = new uint[_art.Width * _art.Height];
+        var right = new LegTip(9, 6);
+        _art.Compose(new ClawdLook(Tips: new LegTips(right, right, right, right)), px);
+        var (feetX, _) = ClawdArt.Feet(LegPose.Stand);
+        var hipX = ClawdArt.HipColumns[0] + ClawdArt.PadX;
+        var tipY = ClawdArt.HipRow + ClawdArt.PadTop + 2;
+        Assert.NotEqual(0u, px[tipY * _art.Width + hipX + 3]);
+        Assert.True(feetX > hipX);
     }
 
     [Fact]

@@ -4,55 +4,111 @@ public enum ArmPose { Out, Up, Down }
 
 public enum LegPose { Stand, Walk1, Walk2, Dangle1, Dangle2, Tuck, Splay }
 
-public enum EyeStyle { Open, Blink, Closed, Wide }
+public enum EyeStyle { Open, Blink, Closed, Wide, Happy, Dizzy }
 
-/// <summary>One frame of Clawd: which parts to show and where his eyes look.</summary>
+/// <summary>Toys drawn in code because they move every frame.</summary>
+public enum Toy { None, Juggle, Yoyo }
+
+/// <summary>Where one swinging leg's tip is relative to its hip, in thirds of a sprite pixel.</summary>
+public readonly record struct LegTip(sbyte X, sbyte Y);
+
+/// <summary>The four leg tips (left to right) while his legs swing freely; see <see cref="Clawd"/>.</summary>
+public readonly record struct LegTips(LegTip A, LegTip B, LegTip C, LegTip D)
+{
+    public LegTip this[int i] => i switch { 0 => A, 1 => B, 2 => C, _ => D };
+}
+
+/// <summary>
+/// One frame of Clawd: which parts to show and where his eyes look.
+/// <paramref name="RightArm"/> overrides the right arm (his left side on screen is <paramref name="Arms"/>).
+/// <paramref name="Prop"/> is a part from <c>art/sprites/props.txt</c>; <paramref name="Anim"/> is the toy's frame.
+/// <paramref name="Tips"/>, when set, draws free-swinging legs instead of <paramref name="Legs"/>.
+/// </summary>
 public readonly record struct ClawdLook(
     ArmPose Arms = ArmPose.Out,
     LegPose Legs = LegPose.Stand,
     EyeStyle Eyes = EyeStyle.Open,
     int LookX = 0,
-    int LookY = 0);
+    int LookY = 0,
+    ArmPose? RightArm = null,
+    string? Prop = null,
+    Toy Toy = Toy.None,
+    int Anim = 0,
+    LegTips? Tips = null);
 
 /// <summary>
-/// The Clawd part sheet (<c>art/sprites/clawd.txt</c>) and the code that layers parts into a frame.
-/// Eyes are drawn here rather than in the sheet so they can move independently of every pose.
+/// The Clawd part sheet (<c>art/sprites/clawd.txt</c>), his props (<c>art/sprites/props.txt</c>) and the code
+/// that layers them into a frame. Eyes and toys are drawn here so they can move independently of every pose.
+/// The frame is the sheet's canvas with room around it for props (<see cref="PadX"/>, <see cref="PadTop"/>,
+/// <see cref="PadBottom"/>); sheet coordinates are shifted by that padding.
 /// </summary>
 public sealed class ClawdArt
 {
-    // Eye columns and rows on the canvas (see clawd.txt: body spans columns 3-18, rows 3-12).
-    private const int LeftEyeX = 6, RightEyeX = 15, EyeTop = 6;
+    public const int PadX = 8, PadTop = 10, PadBottom = 2;
+
+    // Eye columns and rows on the sheet (see clawd.txt: body spans columns 3-18, rows 3-12).
+    private const int LeftEyeX = 6, RightEyeX = 15, EyeTop = 6, MiddleX = 11;
+
+    public const int JuggleFrames = 48, YoyoFrames = 16;
+
+    /// <summary>Hip columns of the four legs, and the row they hang from.</summary>
+    public static readonly int[] HipColumns = [4, 7, 14, 17];
+    public const int HipRow = 13;
 
     private readonly Dictionary<string, (int X, int Y, uint Argb)[]> _parts;
-    private readonly uint _eyeColour;
+    private readonly Dictionary<string, (int X, int Y, uint Argb)[]> _props;
+    private readonly uint _eyeColour, _string, _body;
+    private readonly uint[] _balls;
 
-    public int Width { get; }
-    public int Height { get; }
+    /// <summary>The sheet's own canvas size (without padding).</summary>
+    public int SheetWidth { get; }
+    public int SheetHeight { get; }
 
-    /// <summary>Where his feet touch the ground, in canvas pixels (bottom centre of the standing legs).</summary>
+    /// <summary>The composed frame's size (sheet plus padding).</summary>
+    public int Width => SheetWidth + 2 * PadX;
+    public int Height => SheetHeight + PadTop + PadBottom;
+
+    /// <summary>Where his feet touch the ground, in frame pixels (bottom centre of the standing legs).</summary>
     public static (double X, double Y) Feet(LegPose legs) =>
-        (11, legs is LegPose.Tuck or LegPose.Splay ? 14 : 16);
+        (MiddleX + PadX, (legs is LegPose.Tuck or LegPose.Splay ? 14 : 16) + PadTop);
 
-    private ClawdArt(int width, int height, Dictionary<string, (int, int, uint)[]> parts, uint eyeColour)
+    private ClawdArt(int width, int height, Dictionary<string, (int, int, uint)[]> parts,
+        Dictionary<string, (int, int, uint)[]> props, Palette palette)
     {
-        Width = width;
-        Height = height;
+        SheetWidth = width;
+        SheetHeight = height;
         _parts = parts;
-        _eyeColour = eyeColour;
+        _props = props;
+        _eyeColour = palette['k'];
+        _string = palette['W'];
+        _body = palette['O'];
+        _balls = [palette['y'], palette['b'], palette['p']];
     }
 
-    private static readonly Lazy<ClawdArt> Default = new(() => Parse(Art.Text("sprites.clawd.txt"), Art.Palette));
+    private static readonly Lazy<ClawdArt> Default = new(() =>
+        Parse(Art.Text("sprites.clawd.txt"), Art.Palette, Art.Text("sprites.props.txt")));
 
     public static ClawdArt Load() => Default.Value;
 
     public IReadOnlyCollection<string> PartNames => _parts.Keys;
+    public IReadOnlyCollection<string> PropNames => _props.Keys;
 
-    public static ClawdArt Parse(string text, Palette palette)
+    public static ClawdArt Parse(string text, Palette palette, string? propsText = null)
     {
-        int width = 0, height = 0;
+        var (width, height, parts) = ParseSheet(text, palette, fullWidth: true, 0, 0);
+        var props = propsText is null ? [] : ParseSheet(propsText, palette, fullWidth: false, width, height).Parts;
+        return new ClawdArt(width, height, parts, props, palette);
+    }
+
+    /// <summary>
+    /// Reads "@name row" parts (full canvas width) or "@name x y" props (any width, placed at x, y).
+    /// </summary>
+    private static (int Width, int Height, Dictionary<string, (int, int, uint)[]> Parts) ParseSheet(
+        string text, Palette palette, bool fullWidth, int width, int height)
+    {
         var parts = new Dictionary<string, (int, int, uint)[]>();
         string? name = null;
-        var row = 0;
+        int left = 0, row = 0;
         var pixels = new List<(int, int, uint)>();
 
         void Flush()
@@ -77,33 +133,60 @@ public sealed class ClawdArt
                 Flush();
                 var p = line[1..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 name = p[0];
-                row = int.Parse(p[1]);
+                if (fullWidth)
+                {
+                    if (p.Length != 2) throw new FormatException($"Part '{name}' needs '@name row'.");
+                    left = 0;
+                    row = int.Parse(p[1]);
+                }
+                else
+                {
+                    if (p.Length != 3) throw new FormatException($"Prop '{name}' needs '@name x y'.");
+                    left = int.Parse(p[1]);
+                    row = int.Parse(p[2]);
+                }
             }
             else
             {
                 if (name is null) throw new FormatException("Pixel row before the first @part.");
                 if (width == 0) throw new FormatException("Missing 'size W H' line.");
-                if (line.Length != width) throw new FormatException($"Part '{name}' row {row} is {line.Length} wide, expected {width}.");
-                if (row >= height) throw new FormatException($"Part '{name}' runs past the canvas height {height}.");
-                for (var x = 0; x < width; x++)
+                if (fullWidth)
+                {
+                    if (line.Length != width) throw new FormatException($"Part '{name}' row {row} is {line.Length} wide, expected {width}.");
+                    if (row >= height) throw new FormatException($"Part '{name}' runs past the canvas height {height}.");
+                }
+                else if (left < -PadX || left + line.Length > width + PadX || row < -PadTop || row >= height + PadBottom)
+                {
+                    throw new FormatException($"Prop '{name}' row {row} doesn't fit in the padded canvas.");
+                }
+                for (var x = 0; x < line.Length; x++)
                 {
                     var argb = palette[line[x]];
-                    if (argb != 0) pixels.Add((x, row, argb));
+                    if (argb != 0) pixels.Add((left + x, row, argb));
                 }
                 row++;
             }
         }
         Flush();
-        return new ClawdArt(width, height, parts, palette['k']);
+        return (width, height, parts);
     }
 
     /// <summary>Layers one frame into <paramref name="argb"/> (Width × Height, cleared first).</summary>
     public void Compose(ClawdLook look, uint[] argb)
     {
         Array.Clear(argb);
-        Draw("body", argb);
-        Draw(look.Arms switch { ArmPose.Up => "arms.up", ArmPose.Down => "arms.down", _ => "arms.out" }, argb);
-        Draw(look.Legs switch
+        Draw(_parts["body"], argb);
+        if (look.RightArm is { } right && right != look.Arms)
+        {
+            Draw(_parts[ArmPart(look.Arms)], argb, x => x < MiddleX);
+            Draw(_parts[ArmPart(right)], argb, x => x >= MiddleX);
+        }
+        else
+        {
+            Draw(_parts[ArmPart(look.Arms)], argb);
+        }
+        if (look.Tips is { } tips) DrawSwingingLegs(tips, argb);
+        else Draw(_parts[look.Legs switch
         {
             LegPose.Walk1 => "legs.walk1",
             LegPose.Walk2 => "legs.walk2",
@@ -112,10 +195,29 @@ public sealed class ClawdArt
             LegPose.Tuck => "legs.tuck",
             LegPose.Splay => "legs.splay",
             _ => "legs.stand",
-        }, argb);
+        }], argb);
 
+        DrawEyes(look, argb);
+
+        if (look.Prop is { } prop && _props.TryGetValue(prop, out var pixels)) Draw(pixels, argb);
+        switch (look.Toy)
+        {
+            case Toy.Juggle: DrawJuggling(look.Anim, argb); break;
+            case Toy.Yoyo: DrawYoyo(look.Anim, argb); break;
+        }
+    }
+
+    private static string ArmPart(ArmPose pose) => pose switch
+    {
+        ArmPose.Up => "arms.up",
+        ArmPose.Down => "arms.down",
+        _ => "arms.out",
+    };
+
+    private void DrawEyes(ClawdLook look, uint[] argb)
+    {
         var dx = Math.Clamp(look.LookX, -1, 1);
-        var dy = Math.Clamp(look.LookY, -1, 0);
+        var dy = Math.Clamp(look.LookY, -1, 1);
         foreach (var eyeX in (ReadOnlySpan<int>)[LeftEyeX, RightEyeX])
         {
             var x = eyeX + dx;
@@ -130,22 +232,85 @@ public sealed class ClawdArt
                     break;
                 case EyeStyle.Closed:
                     // A flat line, widened towards the outside of the face so the pair stays symmetric.
-                    Dot(eyeX, EyeTop + 1, argb); Dot(eyeX < 11 ? eyeX - 1 : eyeX + 1, EyeTop + 1, argb);
+                    Dot(eyeX, EyeTop + 1, argb); Dot(eyeX < MiddleX ? eyeX - 1 : eyeX + 1, EyeTop + 1, argb);
                     break;
                 case EyeStyle.Wide:
                     Dot(x, y - 1, argb); Dot(x, y, argb); Dot(x, y + 1, argb);
+                    break;
+                case EyeStyle.Happy: // ^
+                    Dot(eyeX - 1, EyeTop + 1, argb); Dot(eyeX, EyeTop, argb); Dot(eyeX + 1, EyeTop + 1, argb);
+                    break;
+                case EyeStyle.Dizzy: // x
+                    Dot(eyeX - 1, EyeTop - 1, argb); Dot(eyeX + 1, EyeTop - 1, argb); Dot(eyeX, EyeTop, argb);
+                    Dot(eyeX - 1, EyeTop + 1, argb); Dot(eyeX + 1, EyeTop + 1, argb);
                     break;
             }
         }
     }
 
-    private void Draw(string part, uint[] argb)
+    /// <summary>Three balls in a cascade: up and over his head from hand to hand, then back low across.</summary>
+    private void DrawJuggling(int frame, uint[] argb)
     {
-        foreach (var (x, y, c) in _parts[part]) argb[y * Width + x] = c;
+        for (var i = 0; i < 3; i++)
+        {
+            var p = ((frame + i * JuggleFrames / 3) % JuggleFrames) / (double)JuggleFrames;
+            double x, y;
+            if (p < 0.75)
+            {
+                var q = p / 0.75;
+                x = 1 + 19 * q;
+                y = 6 - 48 * q * (1 - q); // apex 6 rows above his head
+            }
+            else
+            {
+                var q = (p - 0.75) / 0.25;
+                x = 20 - 19 * q;
+                y = 7;
+            }
+            Block((int)Math.Round(x), (int)Math.Round(y), 2, 2, _balls[i], argb);
+        }
     }
 
-    private void Dot(int x, int y, uint[] argb)
+    /// <summary>Each leg a 4-pixel line from its hip towards its swinging tip.</summary>
+    private void DrawSwingingLegs(LegTips tips, uint[] argb)
     {
-        if ((uint)x < Width && (uint)y < Height) argb[y * Width + x] = _eyeColour;
+        for (var leg = 0; leg < 4; leg++)
+        {
+            var tip = tips[leg];
+            for (var i = 0; i <= 3; i++)
+                Put(HipColumns[leg] + (int)Math.Round(tip.X * i / 9.0), HipRow + (int)Math.Round(tip.Y * i / 9.0), _body, argb);
+        }
+    }
+
+    /// <summary>A yo-yo going up and down from his right hand.</summary>
+    private void DrawYoyo(int frame, uint[] argb)
+    {
+        var t = frame % YoyoFrames / (double)YoyoFrames;
+        var length = (int)Math.Round(6 * Math.Sin(t * Math.PI)); // down and back up
+        for (var y = 0; y < length; y++) Block(20, 10 + y, 1, 1, _string, argb);
+        Block(20, 10 + length, 2, 2, _balls[2], argb);
+    }
+
+    private void Draw((int X, int Y, uint Argb)[] pixels, uint[] argb, Func<int, bool>? columns = null)
+    {
+        foreach (var (x, y, c) in pixels)
+            if (columns is null || columns(x)) Put(x, y, c, argb);
+    }
+
+    private void Block(int x, int y, int w, int h, uint colour, uint[] argb)
+    {
+        for (var dy = 0; dy < h; dy++)
+            for (var dx = 0; dx < w; dx++)
+                Put(x + dx, y + dy, colour, argb);
+    }
+
+    private void Dot(int x, int y, uint[] argb) => Put(x, y, _eyeColour, argb);
+
+    /// <summary>Sets a pixel given in sheet coordinates.</summary>
+    private void Put(int x, int y, uint colour, uint[] argb)
+    {
+        x += PadX;
+        y += PadTop;
+        if ((uint)x < Width && (uint)y < Height) argb[y * Width + x] = colour;
     }
 }
