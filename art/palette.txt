@@ -6,3 +6,5 @@ d B85E40  body shade
 h EE9878  body highlight
 k 1B1B1F  eyes
 w FFFFFF  eye glint
+g D8CFC4  dust
+z 8C8CA8  sleep z

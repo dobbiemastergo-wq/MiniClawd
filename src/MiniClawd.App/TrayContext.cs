@@ -4,42 +4,66 @@ using MiniClawd.Body;
 
 namespace MiniClawd.App;
 
-/// <summary>
-/// The app's home while there is no pet window yet: a tray icon with a menu.
-/// No timers, no polling, so it costs nothing while idle.
-/// </summary>
+/// <summary>The app's home: the tray icon and its menu, and Mini Clawd himself.</summary>
 internal sealed class TrayContext : ApplicationContext
 {
     private readonly NotifyIcon _tray;
     private readonly Icon _icon;
+    private readonly ContextMenuStrip _menu = new();
+    private readonly PetWindow _pet = new();
+    private readonly ToolStripMenuItem _show;
+    private readonly ToolStripMenuItem[] _sizes;
 
     public TrayContext()
     {
         _icon = CrabIcon(SystemInformation.SmallIconSize.Width);
 
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "dev";
-        var menu = new ContextMenuStrip();
-        menu.Items.Add(new ToolStripMenuItem($"Mini Clawd {version}") { Enabled = false });
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Debug window (coming soon)") { Enabled = false });
-        menu.Items.Add(new ToolStripMenuItem("Settings (coming soon)") { Enabled = false });
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Quit", null, (_, _) => ExitThread());
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(2) ?? "dev";
+        _menu.Items.Add(new ToolStripMenuItem($"Mini Clawd {version}") { Enabled = false });
+        _menu.Items.Add(new ToolStripSeparator());
 
-        _tray = new NotifyIcon
-        {
-            Icon = _icon,
-            Text = "Mini Clawd",
-            ContextMenuStrip = menu,
-            Visible = true,
-        };
+        _show = new ToolStripMenuItem("Show Mini Clawd", null, (_, _) => SetShown(!_show!.Checked)) { Checked = true };
+        _menu.Items.Add(_show);
+        _menu.Items.Add("Bring him back", null, (_, _) => { SetShown(true); _pet.Respawn(); });
+
+        var size = new ToolStripMenuItem("Size");
+        _sizes = [.. new[] { ("Small", 2), ("Medium", 3), ("Large", 4) }.Select(s =>
+            new ToolStripMenuItem(s.Item1, null, (_, _) => SetSize(s.Item2)) { Tag = s.Item2, Checked = s.Item2 == _pet.SizeLevel })];
+        size.DropDownItems.AddRange(_sizes);
+        _menu.Items.Add(size);
+
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(new ToolStripMenuItem("Debug window (coming soon)") { Enabled = false });
+        _menu.Items.Add(new ToolStripMenuItem("Settings (coming soon)") { Enabled = false });
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add("Quit", null, (_, _) => ExitThread());
+
+        _tray = new NotifyIcon { Icon = _icon, Text = "Mini Clawd", ContextMenuStrip = _menu, Visible = true };
+
+        _pet.MenuRequested += (_, at) => _menu.Show(at);
+        _pet.Show();
+    }
+
+    private void SetShown(bool shown)
+    {
+        _show.Checked = shown;
+        _pet.Paused = !shown;
+    }
+
+    private void SetSize(int level)
+    {
+        _pet.SizeLevel = level;
+        foreach (var item in _sizes) item.Checked = (int)item.Tag! == level;
     }
 
     protected override void ExitThreadCore()
     {
+        _pet.Close();
+        _pet.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         _icon.Dispose();
+        _menu.Dispose();
         base.ExitThreadCore();
     }
 
