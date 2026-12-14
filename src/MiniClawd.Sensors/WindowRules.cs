@@ -20,6 +20,9 @@ public static class WindowRules
 
     public static bool IsStartMenu(string? app) => app is not null && StartApps.Contains(app);
 
+    /// <summary>The shell app that shows notifications (and the notification centre).</summary>
+    public static bool IsNotificationHost(string? app) => string.Equals(app, "ShellExperienceHost", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsCrashReporter(string? app) => string.Equals(app, "WerFault", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What's full screen, from Windows' notification state and the app in front.</summary>

@@ -4,9 +4,11 @@ using MiniClawd.Brain;
 namespace MiniClawd.Sensors;
 
 /// <summary>
-/// All of M4's sensors on one thread of their own, publishing to the event bus. While anything runs full screen
-/// (a game above all) the mouse and keyboard hooks are removed completely, for anti-cheat safety, and put back
-/// when it's gone. You can also switch the input hooks off altogether (<see cref="InputEnabled"/>).
+/// The PC's sensors on a thread of their own, publishing to the event bus: windows and apps, mouse and keyboard,
+/// notifications, the clipboard, mic and camera, the Recycle Bin, files, and sound (which runs on its own). While
+/// anything runs full screen (a game above all) the mouse and keyboard hooks are removed completely, for
+/// anti-cheat safety, and he stops listening to the sound; both come back when it's gone. You can also switch the
+/// input hooks off altogether (<see cref="InputEnabled"/>).
 /// </summary>
 public sealed class SensorHub : IDisposable
 {
@@ -15,6 +17,11 @@ public sealed class SensorHub : IDisposable
     private readonly Stopwatch _time = Stopwatch.StartNew();
     private readonly InputSensor _input;
     private readonly WindowSensor _windows;
+    private readonly PrivacySensor _privacy;
+    private readonly ClipboardSensor _clipboard;
+    private readonly RecycleBinSensor _recycleBin;
+    private readonly FileSensor _files;
+    private readonly AudioSensor _audio;
     private Timer? _timer;
     private int _ticks;
     private Fullscreen _fullscreen;
@@ -24,7 +31,13 @@ public sealed class SensorHub : IDisposable
     public SensorHub(EventBus bus)
     {
         _bus = bus;
-        _windows = new WindowSensor(Publish, Clock);
+        _windows = new WindowSensor(Publish, Clock,
+            (action, ms) => Task.Delay(ms).ContinueWith(_ => _thread.Post(action), TaskScheduler.Default));
+        _privacy = new PrivacySensor(Publish);
+        _clipboard = new ClipboardSensor((type, kind) => Publish(type, "kind", kind));
+        _recycleBin = new RecycleBinSensor(Publish);
+        _files = new FileSensor((type, kind) => Publish(type, "kind", kind));
+        _audio = new AudioSensor(Publish);
         _input = new InputSensor(type =>
         {
             if (type == "desktop.switched") _windows.DesktopSwitchedByKeys();
@@ -59,21 +72,33 @@ public sealed class SensorHub : IDisposable
         _thread.Post(() =>
         {
             _windows.Start();
+            _privacy.Poll();
+            _recycleBin.Poll();
             CheckFullscreen();
             UpdateInput();
         });
+        _files.Start();
+        _audio.Start();
         _timer = new Timer(_ => _thread.Post(Tick), null, 250, 250);
     }
 
     private double Clock() => _time.Elapsed.TotalSeconds;
 
-    private void Publish(string type, string? app) =>
-        _bus.Publish(new PetEvent(type, DateTimeOffset.Now, app is null ? null : new Dictionary<string, string> { ["app"] = app }));
+    private void Publish(string type, string? app) => Publish(type, "app", app);
+
+    private void Publish(string type, string key, string? value) =>
+        _bus.Publish(new PetEvent(type, DateTimeOffset.Now, value is null ? null : new Dictionary<string, string> { [key] = value }));
 
     private void Tick()
     {
         _windows.Poll();
-        if (++_ticks % 4 == 0) CheckFullscreen(); // once a second
+        _clipboard.Poll();
+        if (++_ticks % 4 == 0) // once a second
+        {
+            CheckFullscreen();
+            _privacy.Poll();
+        }
+        if (_ticks % 8 == 0) _recycleBin.Poll();
     }
 
     private void CheckFullscreen()
@@ -84,8 +109,16 @@ public sealed class SensorHub : IDisposable
         if (now == _fullscreen) return;
         var was = _fullscreen;
         _fullscreen = now;
-        if (now == Fullscreen.None) Publish("fullscreen.off", null);
-        else if (was == Fullscreen.None) Publish("fullscreen.on", now.ToString().ToLowerInvariant());
+        if (now == Fullscreen.None)
+        {
+            Publish("fullscreen.off", null);
+            _audio.Resume();
+        }
+        else if (was == Fullscreen.None)
+        {
+            Publish("fullscreen.on", now.ToString().ToLowerInvariant());
+            _audio.Pause();
+        }
         UpdateInput();
     }
 
@@ -105,5 +138,7 @@ public sealed class SensorHub : IDisposable
     {
         _timer?.Dispose();
         _thread.Dispose();
+        _files.Dispose();
+        _audio.Dispose();
     }
 }

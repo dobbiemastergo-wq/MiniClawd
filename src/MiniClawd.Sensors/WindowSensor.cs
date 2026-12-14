@@ -5,7 +5,7 @@ namespace MiniClawd.Sensors;
 /// crashed or not responding; the Start menu; virtual desktop switches; the busy cursor. Runs on the sensor
 /// thread. Only app names (the .exe) are used, never window titles.
 /// </summary>
-internal sealed class WindowSensor(Action<string, string?> publish, Func<double> clock)
+internal sealed class WindowSensor(Action<string, string?> publish, Func<double> clock, Action<Action, int> later)
 {
     private readonly uint _ownPid = (uint)Environment.ProcessId;
     private readonly Dictionary<nint, uint> _windows = [];
@@ -35,6 +35,8 @@ internal sealed class WindowSensor(Action<string, string?> publish, Func<double>
         _hooks.Add(Win32.SetWinEventHook(Win32.EVENT_SYSTEM_MOVESIZESTART, Win32.EVENT_SYSTEM_MOVESIZEEND, 0, _proc, 0, 0, flags));
         _hooks.Add(Win32.SetWinEventHook(Win32.EVENT_SYSTEM_MINIMIZESTART, Win32.EVENT_SYSTEM_MINIMIZEEND, 0, _proc, 0, 0, flags));
         _hooks.Add(Win32.SetWinEventHook(Win32.EVENT_OBJECT_DESTROY, Win32.EVENT_OBJECT_HIDE, 0, _proc, 0, 0, flags));
+        // A notification pops up: the shell un-hides its notification window (no notification content is read).
+        _hooks.Add(Win32.SetWinEventHook(Win32.EVENT_OBJECT_UNCLOAKED, Win32.EVENT_OBJECT_UNCLOAKED, 0, _proc, 0, 0, flags));
         _waitCursor = Win32.LoadCursor(0, Win32.IDC_WAIT);
         _startingCursor = Win32.LoadCursor(0, Win32.IDC_APPSTARTING);
         try
@@ -70,6 +72,20 @@ internal sealed class WindowSensor(Action<string, string?> publish, Func<double>
         if (idObject != Win32.OBJID_WINDOW || idChild != 0 || hwnd == 0) return;
         switch (evt)
         {
+            case Win32.EVENT_OBJECT_UNCLOAKED:
+                if (Win32.ClassName(hwnd) != "Windows.UI.Core.CoreWindow") break;
+                Win32.GetWindowThreadProcessId(hwnd, out var shellPid);
+                if (!WindowRules.IsNotificationHost(Name(shellPid))) break;
+                // The notification centre and quick settings live in the same app, but they take the focus and
+                // are tall; a notification doesn't and isn't. Look again once it has settled.
+                later(() =>
+                {
+                    if (Win32.IsWindow(hwnd) && !Win32.Cloaked(hwnd) && Win32.GetForegroundWindow() != hwnd
+                        && Win32.GetWindowRect(hwnd, out var r) && r.Bottom - r.Top < (Win32.WorkArea(hwnd).Bottom - Win32.WorkArea(hwnd).Top) / 2)
+                        publish("notification.shown", null);
+                }, 400);
+                break;
+
             case Win32.EVENT_OBJECT_SHOW:
                 if (!_windows.ContainsKey(hwnd) && IsAppWindow(hwnd, out var pid))
                 {

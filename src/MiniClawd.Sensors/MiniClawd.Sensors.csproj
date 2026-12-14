@@ -8,4 +8,12 @@
     <ProjectReference Include="..\MiniClawd.Brain\MiniClawd.Brain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MiniClawd.Sensors.Tests" />
+  </ItemGroup>
+
 </Project>

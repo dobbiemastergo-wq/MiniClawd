@@ -129,18 +129,30 @@ public static class DefaultCatalogue
             },
 
             // ---- The PC (M4-M6) ---------------------------------------------------------------------
+            // Sound: headphones on while something plays, bobbing to the beat; now and then he dances to it.
+            new("listening", Moves.Music)
+            {
+                Triggers = ["audio.playing", "audio.beat"], ExtendOn = ["audio.beat"], EndsOn = ["audio.stopped", "audio.muted"],
+                Priority = 12, Duration = S(8), MaxDuration = TimeSpan.FromMinutes(30),
+            },
             new("dance", Moves.Dance)
             {
-                Triggers = ["audio.beat"], Priority = 35, Duration = S(4),
+                Triggers = ["audio.beat"], ExtendOn = ["audio.beat"], EndsOn = ["audio.stopped", "audio.muted"],
+                Priority = 35, Duration = S(3), MaxDuration = S(25), Cooldown = S(120), Then = "listening",
                 Variants = [Variants.Grumpy, Variants.Sleepy, Variants.Happy],
             },
             new("headbang", Moves.Headbang)
             {
-                AllOf = ["audio.beat", "keyboard.fast"], Priority = 55, Duration = S(4),
+                AllOf = ["audio.beat", "keyboard.fast"], Priority = 55, Duration = S(4), Cooldown = S(60),
             },
+            new("too loud", Moves.Shy)
+            {
+                Triggers = ["audio.loud"], Priority = 25, Duration = S(1.5), Cooldown = S(60),
+            },
+
             new("curious", Moves.Curious)
             {
-                Triggers = ["window.opened", "app.launched", "clipboard.copied", "file.downloaded", "device.plugged"],
+                Triggers = ["window.opened", "app.launched", "clipboard.copied", "device.plugged"],
                 Priority = 20, Duration = S(2), Cooldown = S(6), Variants = [Variants.Grumpy, Variants.Sleepy],
             },
 
@@ -170,7 +182,25 @@ public static class DefaultCatalogue
             },
             new("peek", Moves.Look)
             {
-                Triggers = ["shell.start", "shell.alttab", "shell.taskview"], Priority = 10, Duration = S(1.5), Cooldown = S(8),
+                Triggers = ["shell.start", "shell.alttab", "shell.taskview", "desktop.added", "desktop.removed"],
+                Priority = 10, Duration = S(1.5), Cooldown = S(8),
+            },
+            new("ding", Moves.Hop)
+            {
+                Triggers = ["notification.shown"], Priority = 25, Duration = S(1.2), Cooldown = S(15),
+            },
+            new("got it", Moves.Hop)
+            {
+                Triggers = ["file.downloaded"], Priority = 22, Duration = S(1.2), Cooldown = S(20),
+            },
+            new("nom", Moves.Happy)
+            {
+                Triggers = ["recycle.filled"], Priority = 15, Duration = S(1.5), Cooldown = S(30), Variants = [Variants.Grumpy],
+            },
+            new("bye trash", Moves.Wave)
+            {
+                Triggers = ["recycle.emptied"], Priority = 25, Duration = S(2), Cooldown = S(30),
+                Variants = [Variants.Grumpy, Variants.Sleepy],
             },
 
             // Mouse and keyboard (counts and shortcuts only).
@@ -246,7 +276,7 @@ public static class DefaultCatalogue
             new("claude.error", new(Happiness: -0.05, Nervousness: 0.15)),
             new("app.error", new(Happiness: -0.05, Nervousness: 0.15)),
             new("app.crashed", new(Happiness: -0.05, Nervousness: 0.2)),
-            new("audio.beat", new(Energy: 0.01, Happiness: 0.01)),
+            new("audio.playing", new(Energy: 0.03, Happiness: 0.04)),
             new("keyboard.fast", new(Energy: 0.005)),
             new("app.hung", new(Grumpiness: 0.06)),
             new("mouse.rageclick", new(Nervousness: 0.05, Grumpiness: 0.08)),
