@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MiniClawd.App/MiniClawd.App.csproj" />
+    <Project Path="src/MiniClawd.Body/MiniClawd.Body.csproj" />
+    <Project Path="src/MiniClawd.Brain/MiniClawd.Brain.csproj" />
+    <Project Path="src/MiniClawd.Claude/MiniClawd.Claude.csproj" />
+    <Project Path="src/MiniClawd.Eyes/MiniClawd.Eyes.csproj" />
+    <Project Path="src/MiniClawd.Sensors/MiniClawd.Sensors.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MiniClawd.Brain.Tests/MiniClawd.Brain.Tests.csproj" />
+  </Folder>
+</Solution>

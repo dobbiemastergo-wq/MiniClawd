@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>MiniClawd</AssemblyName>
+    <RootNamespace>MiniClawd.App</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- Mini Clawd targets x64 Windows only. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ApplicationIcon>..\..\art\MiniClawd.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <!-- Publishing in Release gives one self-contained MiniClawd.exe. Only applied during dotnet publish,
+       so a normal build/restore never needs the runtime packs. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(_IsPublishing)' == 'true'">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MiniClawd.Body\MiniClawd.Body.csproj" />
+    <ProjectReference Include="..\MiniClawd.Brain\MiniClawd.Brain.csproj" />
+    <ProjectReference Include="..\MiniClawd.Sensors\MiniClawd.Sensors.csproj" />
+    <ProjectReference Include="..\MiniClawd.Claude\MiniClawd.Claude.csproj" />
+    <ProjectReference Include="..\MiniClawd.Eyes\MiniClawd.Eyes.csproj" />
+  </ItemGroup>
+
+</Project>

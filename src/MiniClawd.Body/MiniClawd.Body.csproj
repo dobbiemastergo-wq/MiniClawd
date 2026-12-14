@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- System.Drawing for building sprite bitmaps; the pet window itself is raw Win32. -->
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Sprite grids and palette live in art/ as plain text; embedded as MiniClawd.Art.<path with dots>. -->
+    <EmbeddedResource Include="..\..\art\**\*.txt" LogicalName="MiniClawd.Art.%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MiniClawd.Brain\MiniClawd.Brain.csproj" />
+  </ItemGroup>
+
+</Project>

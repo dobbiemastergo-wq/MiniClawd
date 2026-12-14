@@ -17,15 +17,16 @@ A tiny pixel crab that lives on your Windows desktop. You can drag and throw him
 
 | Decision | Choice | Why |
 |---|---|---|
-| Language | **C# on .NET 9** | Native Windows; the best access to window, mouse, keyboard, audio and device events. |
+| Language | **C# on .NET 10** (`net10.0-windows`) | Native Windows; the best access to window, mouse, keyboard, audio and device events. .NET 9 is out of support, so .NET 10 (LTS). |
 | Pet window | **Layered window with per-pixel transparency** (`UpdateLayeredWindow`) | The classic desktop-pet technique: clicks pass through the see-through parts on their own, it's very cheap to draw, and it's always on top. |
 | Settings window | WPF | Normal-looking settings screen. |
-| Art | **Original pixel sprites, drawn as text grids in code** (one character = one pixel colour) | Easy to tweak, and props (hats, glasses…) are layers on top of the body. |
-| Local AI | Any **OpenAI-compatible local server**: Ollama or LM Studio, whichever runs best on the RX 9070 | Lets us swap runtimes without changing the pet. |
+| Art | **Original pixel sprites, drawn as text grids** in `art/` (one character = one pixel colour, embedded into the app) | Easy to tweak, and props (hats, glasses…) are layers on top of the body. |
+| Look | **Clawd-style, not a generic crab:** blocky terracotta body, little arms sticking out the sides, two tall dark eyes, four short legs | That's the character he's a fan tribute to. Every pixel is drawn by us at our own resolution; nothing is traced or copied from Anthropic artwork. |
+| Local AI | Any **OpenAI-compatible local server**: Ollama or LM Studio, whichever runs best on the AMD GPU | Lets us swap runtimes without changing the pet. |
 | AI models | Text: ~4B (e.g. Qwen3 4B). Vision: ~3–4B (e.g. Qwen2.5-VL 3B / Gemma 3 4B) | Fits easily in 16 GB VRAM and answers in about 1–2 s. |
 | Claude link | **Claude Code hooks** → a tiny helper that forwards each event to the pet over `127.0.0.1` | Official, live, and works in the desktop Code tab, the terminal and VS Code. |
 
-Your PC: Core Ultra 7 270K Plus, 32 GB RAM, RX 9070 (16 GB). .NET 9 runtime is installed; the **.NET 9 SDK must be installed** to build (`winget install Microsoft.DotNet.SDK.9`).
+Target PC: a recent Windows 11 desktop with an AMD RDNA 4 GPU (16 GB). Building needs the **.NET 10 SDK** (`winget install Microsoft.DotNet.SDK.10`); `global.json` pins it and the repo's `nuget.config` points at nuget.org, so a fresh machine restores without extra setup.
 
 ## 3. How it fits together
 
@@ -217,14 +218,14 @@ Each one ends with something you can run and play with.
 
 | # | Milestone | Done when |
 |---|---|---|
-| 0 | **Setup** | Project folder chosen, .NET 9 SDK + GitHub CLI installed, GitHub repository with issues, board and automatic checks, empty app with tray icon runs. |
+| 0 | **Setup** | Project folder chosen, .NET 10 SDK + GitHub CLI installed, GitHub repository with issues, board and automatic checks, empty app with tray icon runs. |
 | 1 | **Body** | He idles, blinks, wanders the taskbar; drag feels like the in-app Clawd; throwing, landing on windows, riding moving windows. |
 | 2 | **Brain** | Event bus, reaction catalogue, priority, cooldowns, mood, boredom, debug window. Brain tests pass. |
 | 3 | **Claude** | Hooks installed (with your OK); every Claude step from section 6 shows; model looks; subagent clones; session buddies. |
 | 4 | **Sensors 1** | Windows, apps, shell, fullscreen, mouse, cursor shape, keyboard actions. Hooks drop out during games. |
 | 5 | **Sensors 2** | Audio beat dancing, mic/cam hiding, clipboard, files, Recycle Bin, notifications. |
 | 6 | **Sensors 3** | CPU/GPU/RAM, network, devices, system events, time and idle. |
-| 7 | **AI eyes** | Local AI running on the RX 9070, rules + AI classifier, window text, optional screen glance, ignore list, blindfold. |
+| 7 | **AI eyes** | Local AI running on the AMD GPU, rules + AI classifier, window text, optional screen glance, ignore list, blindfold. |
 | 8 | **Settings + polish** | Settings window, start with Windows, tuning pass on every reaction, installer or single .exe. |
 
 ## 11. Testing
@@ -248,7 +249,7 @@ Each one ends with something you can run and play with.
 
 ## 13. GitHub workflow
 
-Everything lives in a GitHub repository, `mini-clawd`.
+Everything lives in the public GitHub repository `MiniClawd`.
 
 - **Repository: public.** Includes this plan as `docs/PLAN.md`, a README with a GIF of him, a `.gitignore` for .NET, and the MIT license.
 - **Fan project notice:** the README says plainly that Mini Clawd is an unofficial fan project, not made by or affiliated with Anthropic. All sprites are original pixel art.
@@ -257,7 +258,7 @@ Everything lives in a GitHub repository, `mini-clawd`.
 - **Project board:** columns To do → In progress → Done, so you can see where he's at.
 - **Branches + pull requests:** each milestone is built on its own branch (`m1-body`, `m2-brain`, …) and lands through a pull request that closes its issue. The PR description says what changed and how to try it. Nothing is merged without your OK.
 - **Automatic checks (GitHub Actions):** every push builds the app and runs the tests on a Windows machine, so a broken build shows up right away.
-- **Releases:** each finished milestone publishes a downloadable `MiniClawd.exe` on the repository's Releases page, tagged `v0.1`, `v0.2`, …
+- **Releases:** each finished milestone publishes a downloadable `MiniClawd.exe` on the repository's Releases page, tagged `v0.1`, `v0.2`, … Publishing a release triggers `release.yml`, which builds the self-contained single-file exe on a clean runner and attaches it, so no local paths end up in the binary.
 - **Ideas later:** new reaction ideas go in as issues labelled `idea`.
 
 Commits are written by Claude and marked as co-authored by Claude.
@@ -266,8 +267,8 @@ Commits are written by Claude and marked as co-authored by Claude.
 
 1. Switch the model to **Opus High** for the build.
 2. Pick a folder for the project (the chat's temporary folder is deleted with the session).
-3. Install the .NET 9 SDK: `winget install Microsoft.DotNet.SDK.9`
+3. Install the .NET 10 SDK: `winget install Microsoft.DotNet.SDK.10`
 4. Install the GitHub CLI: `winget install GitHub.cli`, then sign in yourself with `gh auth login`.
-5. Set your git name and email (`git config --global user.name` / `user.email`). They aren't set yet.
+5. Git identity: commits in this repo use the GitHub login and its `users.noreply.github.com` address (set per-repo), so no personal email is published.
 6. Decide: public or private repository.
 7. Start milestone 0 + 1: create the repository, issues and board, then build his body.
