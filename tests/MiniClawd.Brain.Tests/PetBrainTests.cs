@@ -369,6 +369,7 @@ public class PetBrainTests
             Assert.True(r.Triggers.Count > 0 || r.AllOf.Count > 0 || r.Boredom is not null, $"{r.Name} can never start");
             Assert.True(r.Duration is not null || r.EndsOn.Count > 0, $"{r.Name} only ends by timing out");
             Assert.All(r.Variants, v => Assert.Contains(v, new[] { Variants.Grumpy, Variants.Nervous, Variants.Sleepy, Variants.Happy }));
+            if (r.Then is { } then) Assert.Contains(catalogue.Reactions, x => x.Name == then);
         }
         Assert.Contains(catalogue.Reactions, r => r.IsCombo);
         Assert.Contains(catalogue.Reactions, r => r.Boredom is not null);
@@ -384,5 +385,93 @@ public class PetBrainTests
         brain.Handle(At(1, "claude.done"));
 
         Assert.Equal("oh no", brain.Current?.Reaction.Name);
+    }
+
+    // ---- Claude Code steps ------------------------------------------------------------------------
+
+    [Fact]
+    public void ExtendOn_keeps_a_reaction_going()
+    {
+        var brain = Brain(new Reaction("step", "read") { Triggers = ["go"], ExtendOn = ["more"], Duration = S(8) });
+
+        brain.Handle(At(0, "go"));
+        brain.Handle(At(6, "more"));
+        brain.Tick(T0 + S(10));
+
+        Assert.Equal("step", brain.Current?.Reaction.Name);
+        brain.Tick(T0 + S(14.5));
+        Assert.Null(brain.Current);
+    }
+
+    [Fact]
+    public void Then_follows_when_a_reaction_times_out_but_not_when_it_is_ended()
+    {
+        var brain = Brain(
+            new Reaction("step", "read") { Triggers = ["go"], EndsOn = ["stop"], Duration = S(5), Then = "after" },
+            new Reaction("after", "think") { Duration = S(60) });
+
+        brain.Handle(At(0, "go"));
+        brain.Tick(T0 + S(6));
+        Assert.Equal("after", brain.Current?.Reaction.Name);
+
+        brain.Stop(T0 + S(7));
+        brain.Handle(At(8, "go"));
+        brain.Handle(At(9, "stop"));
+        Assert.Null(brain.Current);
+    }
+
+    [Fact]
+    public void Claude_steps_follow_each_other_and_end_in_a_celebration()
+    {
+        var brain = Brain(DefaultCatalogue.Create());
+
+        brain.Handle(At(0, "claude.prompt"));
+        Assert.Equal("thinking", brain.Current?.Reaction.Name);
+
+        brain.Handle(At(1, "claude.tool.read"));
+        Assert.Equal("reading files", brain.Current?.Reaction.Name);
+        var reading = brain.Current!.Id;
+        brain.Handle(At(2, "claude.tool.read.done"));
+        brain.Handle(At(2.5, "claude.tool.read"));
+        Assert.Equal(reading, brain.Current?.Id); // more reading: the same reaction, kept going
+
+        brain.Handle(At(3, "claude.tool.edit"));
+        Assert.Equal("editing", brain.Current?.Reaction.Name);
+        Assert.False(brain.Current!.Reaction.Staged);
+
+        brain.Tick(T0 + S(20)); // a long quiet spell: back to thinking
+        Assert.Equal("thinking", brain.Current?.Reaction.Name);
+
+        brain.Handle(At(21, "claude.done"));
+        Assert.Equal("celebrate", brain.Current?.Reaction.Name);
+    }
+
+    [Fact]
+    public void A_subagent_or_other_tool_ends_a_step_and_its_end_does_not_keep_the_old_step_going()
+    {
+        var brain = Brain(DefaultCatalogue.Create());
+
+        brain.Handle(At(0, "claude.tool.web"));
+        brain.Handle(At(4, "claude.tool.web.done"));
+        brain.Handle(At(7, "claude.tool.other")); // Agent: a subagent starts
+        Assert.Equal("thinking", brain.Current?.Reaction.Name);
+
+        brain.Handle(At(7, "claude.tool.web"));
+        brain.Handle(At(8, "claude.tool.other.done")); // not the same kind: no extension
+        brain.Tick(T0 + S(15.5));
+        Assert.Equal("thinking", brain.Current?.Reaction.Name);
+    }
+
+    [Fact]
+    public void Claude_waiting_for_you_beats_a_step_and_your_answer_ends_it()
+    {
+        var brain = Brain(DefaultCatalogue.Create());
+
+        brain.Handle(At(0, "claude.tool.command"));
+        brain.Handle(At(1, "claude.waiting"));
+        Assert.Equal("wave for attention", brain.Current?.Reaction.Name);
+
+        brain.Handle(At(4, "claude.tool.command.done"));
+        Assert.NotEqual("wave for attention", brain.Current?.Reaction.Name);
     }
 }

@@ -61,6 +61,9 @@ public sealed class PetBrain
 
         if (Current is { } ending && ending.Reaction.EndsOn.Contains(e.Type))
             End(now, $"after {e.Type}");
+        else if (Current is { } going && going.Reaction.ExtendOn.Contains(e.Type) && going.Reaction.Duration is { } keep
+                 && now + keep > going.Until)
+            Current = going with { Until = now + keep };
 
         var typeReady = DateTimeOffset.MinValue;
         if (_catalogue.EventCooldowns.TryGetValue(e.Type, out var typeCooldown)
@@ -116,7 +119,12 @@ public sealed class PetBrain
         Mood.Drift((now - _lastTick).TotalSeconds, now.Hour);
         _lastTick = now;
 
-        if (Current is { } cur && now >= cur.Until) End(now, "done");
+        if (Current is { } cur && now >= cur.Until)
+        {
+            End(now, "done");
+            if (cur.Reaction.Then is { } next && _catalogue.Reactions.FirstOrDefault(r => r.Name == next) is { } follow)
+                Start(follow, now, $"after {cur.Reaction.Name}");
+        }
         if (Current is null && now >= _boredAt) Bored(now);
     }
 

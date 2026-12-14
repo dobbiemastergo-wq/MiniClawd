@@ -1,0 +1,132 @@
+using MiniClawd.Claude;
+
+namespace MiniClawd.App;
+
+/// <summary>
+/// The tray's "Claude Code" menu: connect (shows the exact change to Claude Code's settings and asks first),
+/// disconnect (takes every Mini Clawd hook out again), and what he's following.
+/// </summary>
+internal sealed class ClaudeMenu
+{
+    private readonly ClaudeBridge _bridge;
+    private readonly string _settings = ClaudeHooks.DefaultSettingsPath;
+    private readonly ToolStripMenuItem _status = new() { Enabled = false };
+    private readonly ToolStripMenuItem _connect, _disconnect;
+
+    public ToolStripMenuItem Item { get; } = new("Claude Code");
+
+    public ClaudeMenu(ClaudeBridge bridge)
+    {
+        _bridge = bridge;
+        _connect = new ToolStripMenuItem("Connect to Claude Code…", null, (_, _) => Connect());
+        _disconnect = new ToolStripMenuItem("Disconnect from Claude Code", null, (_, _) => Disconnect());
+        Item.DropDownItems.AddRange([_status, new ToolStripSeparator(), _connect, _disconnect]);
+        Item.DropDownOpening += (_, _) => Refresh();
+        Refresh();
+    }
+
+    private bool Connected()
+    {
+        try
+        {
+            return ClaudeHooks.HasHooks(ClaudeHooks.Read(_settings));
+        }
+        catch (Exception e) when (e is IOException or FormatException or System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
+
+    private void Refresh()
+    {
+        var connected = Connected();
+        var presence = _bridge.Presence();
+        _status.Text = _bridge.Problem is { } problem ? problem
+            : !connected ? "Not connected"
+            : presence.Model is null && presence.Buddies.Count == 0 ? "Connected · waiting for a session"
+            : $"Connected · following {Name(presence.Model)}" +
+              (presence.Buddies.Count > 0 ? $" · {presence.Buddies.Count} more session(s)" : "") +
+              (presence.Clones.Count > 0 ? $" · {presence.Clones.Count} subagent(s)" : "");
+        _connect.Enabled = !connected;
+        _disconnect.Enabled = connected;
+    }
+
+    private static string Name(string? model) => model ?? "a session";
+
+    private void Connect()
+    {
+        string? before;
+        string after;
+        try
+        {
+            before = ClaudeHooks.Read(_settings);
+            after = ClaudeHooks.WithHooks(before);
+        }
+        catch (Exception e) when (e is IOException or FormatException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show($"Couldn't read {_settings}:\n{e.Message}", "Mini Clawd", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        using var dialog = new Form
+        {
+            Text = "Connect Mini Clawd to Claude Code",
+            StartPosition = FormStartPosition.CenterScreen,
+            ClientSize = new Size(720, 560),
+            Font = new Font("Segoe UI", 9f),
+            ShowIcon = false,
+            MinimizeBox = false,
+        };
+        var intro = new Label
+        {
+            Dock = DockStyle.Top, Height = 74, Padding = new Padding(8),
+            Text = $"This adds hooks to {_settings} so Claude Code tells Mini Clawd what it's doing. Each hook runs " +
+                   "Windows' curl in the background and sends the step to Mini Clawd on 127.0.0.1 only; Claude never " +
+                   "waits for it. Mini Clawd reads only the step's kind, tool name and model. A backup is kept as " +
+                   "settings.json.before-miniclawd. Here is the whole file after the change:",
+        };
+        var text = new TextBox
+        {
+            Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false,
+            Font = new Font("Consolas", 9f), Text = after.Replace("\n", Environment.NewLine),
+        };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 40 };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+        var ok = new Button { Text = "Add the hooks", DialogResult = DialogResult.OK, AutoSize = true };
+        buttons.Controls.AddRange([cancel, ok]);
+        dialog.Controls.AddRange([text, buttons, intro]);
+        dialog.AcceptButton = ok;
+        dialog.CancelButton = cancel;
+        if (dialog.ShowDialog() != DialogResult.OK) return;
+
+        try
+        {
+            if (ClaudeHooks.Read(_settings) != before)
+            {
+                MessageBox.Show("Claude Code's settings changed in the meantime; nothing was written. Try again.", "Mini Clawd");
+                return;
+            }
+            ClaudeHooks.Write(_settings, after);
+            MessageBox.Show("Connected. Claude Code sessions started from now on will show up; restart running ones.",
+                "Mini Clawd");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"Couldn't write {_settings}:\n{e.Message}", "Mini Clawd", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void Disconnect()
+    {
+        try
+        {
+            var before = ClaudeHooks.Read(_settings);
+            ClaudeHooks.Write(_settings, ClaudeHooks.WithoutHooks(before));
+            MessageBox.Show("Disconnected: Mini Clawd's hooks are gone from Claude Code's settings.", "Mini Clawd");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show($"Couldn't update {_settings}:\n{e.Message}", "Mini Clawd", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+}

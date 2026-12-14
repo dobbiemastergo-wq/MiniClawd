@@ -27,6 +27,8 @@ public readonly record struct LegTips(LegTip A, LegTip B, LegTip C, LegTip D)
 /// <paramref name="Tips"/>, when set, draws free-swinging legs instead of <paramref name="Legs"/>.
 /// <paramref name="Turned"/> draws him three-quarters to the left; <paramref name="Flip"/> mirrors the whole frame
 /// (props too) so he faces right. <paramref name="PropDY"/> moves the prop down (ground props while he stands).
+/// <paramref name="Extra"/> is a second prop drawn under <paramref name="Prop"/> (glasses, a plank);
+/// <paramref name="Hat"/> is drawn on top of everything (his model look; a "<c>.turn</c>" version when turned).
 /// </summary>
 public readonly record struct ClawdLook(
     ArmPose Arms = ArmPose.Out,
@@ -41,7 +43,9 @@ public readonly record struct ClawdLook(
     LegTips? Tips = null,
     bool Turned = false,
     bool Flip = false,
-    int PropDY = 0);
+    int PropDY = 0,
+    string? Extra = null,
+    string? Hat = null);
 
 /// <summary>
 /// The Clawd part sheet (<c>art/sprites/clawd.txt</c>), his props (<c>art/sprites/props.txt</c>) and the code
@@ -186,12 +190,16 @@ public sealed class ClawdArt
         if (look.Turned) ComposeTurned(look, argb);
         else ComposeFront(look, argb);
 
+        if (look.Extra is { } extra && _props.TryGetValue(extra, out var under)) Draw(under, argb);
         if (look.Prop is { } prop && _props.TryGetValue(prop, out var pixels)) Draw(pixels, argb, dy: look.PropDY);
         switch (look.Toy)
         {
             case Toy.Juggle: DrawJuggling(look.Anim, argb); break;
             case Toy.Yoyo: DrawYoyo(look.Anim, argb); break;
         }
+        if (look.Hat is { } hat &&
+            (look.Turned && _props.TryGetValue(hat + ".turn", out var worn) || _props.TryGetValue(hat, out worn)))
+            Draw(worn, argb);
         if (look.Flip) Mirror(argb);
     }
 

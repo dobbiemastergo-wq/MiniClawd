@@ -10,5 +10,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/MiniClawd.Body.Tests/MiniClawd.Body.Tests.csproj" />
     <Project Path="tests/MiniClawd.Brain.Tests/MiniClawd.Brain.Tests.csproj" />
+    <Project Path="tests/MiniClawd.Claude.Tests/MiniClawd.Claude.Tests.csproj" />
   </Folder>
 </Solution>

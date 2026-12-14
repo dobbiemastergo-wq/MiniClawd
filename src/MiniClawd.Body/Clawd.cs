@@ -4,7 +4,7 @@ namespace MiniClawd.Body;
 
 public enum Activity { Idle, Walk, Sit, Sleep, Held, Airborne, Land }
 
-public enum ParticleKind { Dust, Z, Confetti, Heart, Sweat, Spark, Star, Puff, Note, Bubble }
+public enum ParticleKind { Dust, Z, Confetti, Heart, Sweat, Spark, Star, Puff, Note, Bubble, Thought }
 
 /// <summary>Motion: refresh rate (capped). Busy: 30 fps. Calm: 10 fps.</summary>
 public enum Pace { Motion, Busy, Calm }
@@ -42,7 +42,7 @@ public sealed class Clawd
 
     private static readonly HashSet<string> CalmMoves =
         [Moves.Idle, Moves.Look, Moves.Sit, Moves.Sleep, Moves.Shy, Moves.Held, Moves.Walk, Moves.Explore, Moves.Hop,
-         Moves.Read, Moves.Laptop, Moves.Game];
+         Moves.Read, Moves.Laptop, Moves.Game, Moves.Think];
 
     private readonly World _world = new();
     private readonly Random _rng = new();
@@ -76,6 +76,9 @@ public sealed class Clawd
     private (string Move, string Variant)? _pending;
     private bool _flip, _popped;
 
+    // A quick move (Claude Code's steps) skips the fetch-and-put-away: its prop just pops in and out.
+    private bool _quick;
+
     public double X { get; private set; }
     public double Y { get; private set; }
     public double VX { get; private set; }
@@ -94,6 +97,12 @@ public sealed class Clawd
 
     public List<Particle> Particles { get; } = [];
 
+    /// <summary>What he wears on his head (a prop name such as <c>hat.opus</c>), or nothing.</summary>
+    public string? Hat { get; set; }
+
+    /// <summary>How fast he works at Claude Code steps: below 1 slow and deliberate, above 1 snappy.</summary>
+    public double Tempo { get; set; } = 1;
+
     public bool IsHeld => Activity == Activity.Held;
 
     /// <summary>Things that happen to his body (grabbed, thrown, poked, landed…), for the brain.</summary>
@@ -109,7 +118,7 @@ public sealed class Clawd
     public Pace Pace =>
         Activity is Activity.Held or Activity.Airborne ? Pace.Motion
         : Activity is Activity.Walk or Activity.Land || _phase != Phase.Loop || Math.Abs(Angle) > 0.3 || Math.Abs(Squash) > 0.01 ||
-          !CalmMoves.Contains(_move) || Particles.Exists(p => p.Kind != ParticleKind.Z) ? Pace.Busy
+          !CalmMoves.Contains(_move) || Particles.Exists(p => p.Kind is not (ParticleKind.Z or ParticleKind.Thought)) ? Pace.Busy
         : Pace.Calm;
 
     public void Attach(nint self) => _self = self;
@@ -164,10 +173,22 @@ public sealed class Clawd
 
     /// <summary>
     /// Start a move (see <see cref="Moves"/>). In the air it starts once he's back on his feet. If he's busy with
-    /// a prop, he puts it away first.
+    /// a prop, he puts it away first. A move that isn't <paramref name="staged"/> starts at once: no fetching or
+    /// putting away, the props just pop.
     /// </summary>
-    public void Perform(string move, string variant, double now)
+    public void Perform(string move, string variant, double now, bool staged = true)
     {
+        if (!staged || _quick)
+        {
+            if (Activity is Activity.Idle or Activity.Sit && move != _move && OutroLength(_move) > 0) PopProp(Scale);
+            if (!staged)
+            {
+                Begin(move, variant, now, quick: true);
+                return;
+            }
+            _quick = false;
+            _move = Moves.Idle; // its prop is gone already
+        }
         if (Activity is Activity.Idle or Activity.Sit && move != _move && OutroLength(_move) > 0)
         {
             _pending = (move, variant);
@@ -182,10 +203,12 @@ public sealed class Clawd
         Begin(move, variant, now);
     }
 
-    private void Begin(string move, string variant, double now)
+    private void Begin(string move, string variant, double now, bool quick = false)
     {
+        var was = _move;
         _pending = null;
-        _phase = IntroLength(move) > 0 ? Phase.Intro : Phase.Loop;
+        _quick = quick;
+        _phase = IntroLength(move) > 0 && !quick ? Phase.Intro : Phase.Loop;
         _phaseStart = now;
         _popped = false;
         _flip = ChooseFlip(move);
@@ -196,6 +219,7 @@ public sealed class Clawd
         _moveDone = false;
         _squashTarget = _moveAngle = 0;
         if (Activity is Activity.Held or Activity.Airborne or Activity.Land) return;
+        if (quick && move != was && IntroLength(move) > 0) PopProp(Scale);
         StartMove(now);
     }
 
@@ -505,6 +529,45 @@ public sealed class Clawd
                 {
                     Bubble(u);
                     Beat(0.35 + _rng.NextDouble() * 0.4);
+                }
+                break;
+
+            // ---- Claude Code at work ----
+            case Moves.Think:
+                if (beatNow)
+                {
+                    if (_beat % 4 < 3) Thought(u, _beat % 4); // . .. ... (pause)
+                    Beat(0.45 / Tempo);
+                }
+                break;
+
+            case Moves.Hammer:
+                if (beatNow)
+                {
+                    var down = _beat % 2 == 0; // the beat that's starting: down (tap) or back up
+                    if (down)
+                    {
+                        _squashVelocity -= 1.2;
+                        Dust(X + 12 * u, Y - 2 * u, 2, u);
+                    }
+                    Beat((down ? 0.2 : 0.3) / Tempo);
+                }
+                break;
+
+            case Moves.Magnify:
+                _moveAngle = Math.Sin(t * 1.6 * Tempo) * 4;
+                break;
+
+            case Moves.Binoculars:
+                _moveAngle = Math.Sin(t * 0.9 * Tempo) * 6;
+                break;
+
+            case Moves.Squish:
+                _squashTarget = -0.12 - 0.06 * Math.Sin(t * 3);
+                if (beatNow)
+                {
+                    Puff(u, 2);
+                    Beat(1.2);
                 }
                 break;
         }
@@ -988,6 +1051,12 @@ public sealed class Clawd
         Life = 1.2 + _rng.NextDouble() * 1.4, Phase = _rng.NextDouble() * 6,
     });
 
+    /// <summary>One dot of a "..." above his head while he thinks.</summary>
+    private void Thought(double u, int i) => Particles.Add(new Particle
+    {
+        Kind = ParticleKind.Thought, X = X + (9 + 3 * i) * u, Y = Y - (16 + 2 * i) * u, Life = 1.8 - 0.45 * i,
+    });
+
     private ClawdLook ChooseLook(double now, Point cursor, double u)
     {
         if (now >= _nextBlink)
@@ -1054,7 +1123,7 @@ public sealed class Clawd
             lookX = _idleLook;
         }
 
-        var look = new ClawdLook(arms, legs, eyes, lookX, lookY);
+        var look = new ClawdLook(arms, legs, eyes, lookX, lookY, Hat: Hat);
         if (_legsSwinging) look = look with { Tips = SwingingTips(u) };
         if (Activity is Activity.Idle or Activity.Sit) look = MovePose(look, now, blinking, cursorX, cursorY);
         return look;
@@ -1165,6 +1234,35 @@ public sealed class Clawd
                 return look with { Prop = "headphones", Eyes = EyeStyle.Happy };
             }
 
+            case Moves.Think:
+                return look with
+                {
+                    LookX = (int)(t * Tempo / 1.6) % 3 - 1, LookY = -1,
+                    RightArm = (int)(t / 3.5) % 2 == 1 ? ArmPose.Up : null, // scratches his head now and then
+                    Eyes = blinking ? EyeStyle.Blink : EyeStyle.Open,
+                };
+
+            case Moves.Hammer:
+                return look with
+                {
+                    // _beat is odd while the hammer is down (see AnimateMove).
+                    RightArm = even ? ArmPose.Up : ArmPose.Out, Prop = even ? "hammer.up" : "hammer.down", Extra = "plank",
+                    LookX = 1, LookY = 1, Eyes = even ? look.Eyes : EyeStyle.Closed,
+                };
+
+            case Moves.Magnify:
+                return look with
+                {
+                    RightArm = ArmPose.Out, Prop = "magnifier", PropDY = (int)(t * Tempo / 0.8) % 2,
+                    LookX = 1, LookY = 0, Eyes = EyeStyle.Wide,
+                };
+
+            case Moves.Binoculars:
+                return look with { Arms = ArmPose.Out, Prop = "binoculars" };
+
+            case Moves.Squish:
+                return look with { Arms = ArmPose.Down, Eyes = EyeStyle.Closed, LookX = 0, LookY = 0 };
+
             case Moves.Bubbles:
             {
                 var pt = now - _phaseStart;
@@ -1204,7 +1302,7 @@ public sealed class Clawd
                 return pt < 0.2 ? Fetch(4) : pt < 0.45 ? Fetch(3) : pt < 0.7 ? Fetch(2) : pt < 0.9 ? Fetch(1) : front with { Arms = ArmPose.Out };
 
             // Typing in bursts, with a pause now and then to think.
-            var t = now - _moveStart;
+            var t = (now - _moveStart) * (_quick ? Tempo : 1);
             var typing = t % 7 < 5.5;
             var screen = (int)(t / 0.4) % 2 == 0 ? "laptop.open" : "laptop.open2";
             return turnedSit with
@@ -1236,6 +1334,12 @@ public sealed class Clawd
         var eyes = blinking ? EyeStyle.Blink : EyeStyle.Open;
         switch (_move)
         {
+            case Moves.Read when _quick: // reading Claude's files: glasses on, pages flying
+                return turnedSit with
+                {
+                    Arms = ArmPose.Lift, Prop = (int)(lt * Tempo / 0.7) % 2 == 0 ? "book.side" : "book.side2",
+                    Extra = "glasses.turn", Eyes = eyes,
+                };
             case Moves.Read:
                 return turnedSit with
                 {

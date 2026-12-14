@@ -90,3 +90,83 @@ vv
 vv
 vc
 vv
+
+# ---- Model looks: worn while he follows a Claude Code session --------------------------------
+# Opus: a wizard hat. Sonnet: a headband. Haiku: a blossom. Fable: a storyteller's feather.
+# A "<name>.turn" version, when there is one, is used while he's turned.
+@hat.opus 5 -5
+.......V....
+......VV....
+.....VVV....
+.....VVVV...
+....VVyVV...
+....VVVVVV..
+...VVVVVVV..
+vvvvvvvvvvvv
+
+@hat.sonnet 3 4
+BBBBBBBBBBBBBBBB..
+...............BBB
+................B.
+
+@hat.sonnet.turn 4 4
+BBBBBBBBBBBBBBB...
+...............BB.
+................B.
+
+@hat.haiku 5 0
+.p..
+pypc
+.p..
+
+@hat.fable 14 -4
+...W
+..WW
+.WWW
+.WW.
+WW..
+W...
+n...
+
+# ---- Claude Code at work ----------------------------------------------------------------------
+# Reading glasses for his turned face (he looks left, so his eyes sit in the middle of the lenses).
+@glasses.turn 4 5
+KKK...KKK
+K.KKKKK.K
+K.K...K.K
+KKK...KKK
+
+# Editing: a hammer in his right hand, raised, then down on a nail in a plank.
+@hammer.up 19 -2
+GGGG
+GGGG
+.n..
+.n..
+.n..
+.n..
+
+@hammer.down 21 10
+n...
+.n..
+.GGG
+.GGG
+
+@plank 20 14
+...G.....
+nnnnnnnnn
+
+# Searching: a magnifying glass held up to his right eye.
+@magnifier 13 4
+.GGG..
+G...G.
+G...G.
+G...G.
+.GGGn.
+.....n
+
+# On the web: binoculars over both eyes.
+@binoculars 5 5
+GGG......GGG
+GKGGGGGGGGKG
+GKG......GKG
+GGG......GGG

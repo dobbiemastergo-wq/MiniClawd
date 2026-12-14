@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="MiniClawd.Claude.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MiniClawd.Brain\MiniClawd.Brain.csproj" />
   </ItemGroup>
 

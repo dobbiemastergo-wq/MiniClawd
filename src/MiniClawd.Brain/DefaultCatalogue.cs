@@ -9,11 +9,14 @@ public static class Moves
         Happy = "happy", Held = "held",
         // Idle activities with props, for when he's bored.
         Juggle = "juggle", Yoyo = "yoyo", Read = "read", Laptop = "laptop", Coffee = "coffee", Music = "music",
-        Game = "game", Bubbles = "bubbles", Stretch = "stretch";
+        Game = "game", Bubbles = "bubbles", Stretch = "stretch",
+        // Claude Code at work.
+        Think = "think", Hammer = "hammer", Magnify = "magnify", Binoculars = "binoculars", Squish = "squish";
 
     public static readonly IReadOnlyList<string> All =
         [Idle, Look, Walk, Explore, Sit, Sleep, Hop, Startle, Dizzy, Celebrate, Dance, Headbang, Nervous, Wave,
-         Curious, Shy, Happy, Held, Juggle, Yoyo, Read, Laptop, Coffee, Music, Game, Bubbles, Stretch];
+         Curious, Shy, Happy, Held, Juggle, Yoyo, Read, Laptop, Coffee, Music, Game, Bubbles, Stretch,
+         Think, Hammer, Magnify, Binoculars, Squish];
 }
 
 /// <summary>
@@ -23,6 +26,25 @@ public static class Moves
 public static class DefaultCatalogue
 {
     private static TimeSpan S(double seconds) => TimeSpan.FromSeconds(seconds);
+
+    /// <summary>Events after which Claude isn't working on a step any more.</summary>
+    private static readonly string[] ClaudeStops =
+        ["claude.done", "claude.stopped", "claude.session.end", "claude.waiting", "claude.error"];
+
+    /// <summary>A tool step: quick (no prop staging), kept alive by more of the same, then back to thinking.</summary>
+    private static Reaction ClaudeStep(string name, string move, string trigger) => new(name, move)
+    {
+        // Only more of the same kind keeps it going; any other tool (a subagent too) ends it.
+        Triggers = [trigger], Priority = 50, Duration = S(8), ExtendOn = [trigger + ".done"],
+        EndsOn = [.. ClaudeStops, .. ClaudeTools.Where(t => t != trigger)], Then = "thinking", Staged = false,
+    };
+
+    /// <summary>Claude Code tool steps, by kind (see MiniClawd.Claude.HookEvents); "other" is any tool without its own look.</summary>
+    public static readonly string[] ClaudeTools =
+        ["claude.tool.read", "claude.tool.edit", "claude.tool.command", "claude.tool.search", "claude.tool.web", "claude.tool.other"];
+
+    /// <summary>A step of each kind finished (PostToolUse).</summary>
+    public static readonly string[] ClaudeToolsDone = [.. ClaudeTools.Select(t => t + ".done")];
 
     public static Catalogue Create() => new()
     {
@@ -65,12 +87,24 @@ public static class DefaultCatalogue
                 MaxDuration = TimeSpan.FromHours(4),
             },
 
-            // ---- Claude Code (M3) -------------------------------------------------------------------
+            // ---- Claude Code ------------------------------------------------------------------------
+            // While Claude works, each tool step shows as a quick activity; between steps he thinks.
+            // A step keeps going until another step, the end, or a long quiet spell (then he thinks).
             new("hello", Moves.Wave)
             {
                 Triggers = ["claude.session.start"], Priority = 45, Duration = S(2.5), Cooldown = S(30),
                 Variants = [Variants.Grumpy, Variants.Sleepy],
             },
+            new("thinking", Moves.Think)
+            {
+                Triggers = ["claude.prompt", "claude.tool.other"], Priority = 48, Duration = S(90),
+                ExtendOn = ClaudeToolsDone, EndsOn = ClaudeStops,
+            },
+            ClaudeStep("reading files", Moves.Read, "claude.tool.read"),
+            ClaudeStep("editing", Moves.Hammer, "claude.tool.edit"),
+            ClaudeStep("running a command", Moves.Laptop, "claude.tool.command"),
+            ClaudeStep("searching files", Moves.Magnify, "claude.tool.search"),
+            ClaudeStep("on the web", Moves.Binoculars, "claude.tool.web"),
             new("celebrate", Moves.Celebrate)
             {
                 Triggers = ["claude.done"], Priority = 70, Duration = S(3),
@@ -78,13 +112,18 @@ public static class DefaultCatalogue
             },
             new("wave for attention", Moves.Wave)
             {
-                Triggers = ["claude.waiting"], Priority = 80, Duration = S(6), EndsOn = ["claude.prompt"],
+                Triggers = ["claude.waiting"], Priority = 80, Duration = S(8), EndsOn = ["claude.prompt", .. ClaudeToolsDone],
                 Variants = [Variants.Grumpy, Variants.Sleepy],
             },
             new("oh no", Moves.Nervous)
             {
                 Triggers = ["claude.error", "app.error", "app.crashed"], Priority = 90, Duration = S(2.5),
-                Interruptible = false, Variants = [Variants.Grumpy, Variants.Nervous],
+                Interruptible = false, Variants = [Variants.Grumpy, Variants.Nervous], Then = "thinking",
+            },
+            new("compacting", Moves.Squish)
+            {
+                Triggers = ["claude.compact"], EndsOn = ["claude.compact.done"], Priority = 60,
+                MaxDuration = TimeSpan.FromMinutes(3),
             },
 
             // ---- The PC (M4-M6) ---------------------------------------------------------------------
@@ -135,6 +174,7 @@ public static class DefaultCatalogue
             new("mouse.wiggle", new(Happiness: 0.03)),
             new("claude.done", new(Happiness: 0.15, Nervousness: -0.1, Grumpiness: -0.05)),
             new("claude.waiting", new(Nervousness: 0.03)),
+            new("claude.prompt", new(Energy: 0.02)),
             new("claude.error", new(Happiness: -0.05, Nervousness: 0.15)),
             new("app.error", new(Happiness: -0.05, Nervousness: 0.15)),
             new("app.crashed", new(Happiness: -0.05, Nervousness: 0.2)),
