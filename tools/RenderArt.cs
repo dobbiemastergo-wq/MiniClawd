@@ -24,11 +24,10 @@ foreach (var file in Directory.GetFiles(spriteDir, "*.txt"))
 }
 
 // .ico with PNG-compressed entries (supported since Windows Vista).
-var icon = PixelSprite.Parse(File.ReadAllText(Path.Combine(spriteDir, "icon.txt")), Art.Palette);
 int[] sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 var images = sizes.Select(s =>
 {
-    using var bmp = Art.ToIconBitmap(icon, s);
+    using var bmp = Art.AppIcon(s);
     using var ms = new MemoryStream();
     bmp.Save(ms, ImageFormat.Png);
     bmp.Save(Path.Combine(outDir, $"icon-{s}.png"), ImageFormat.Png);

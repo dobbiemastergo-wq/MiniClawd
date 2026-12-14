@@ -1,0 +1,7 @@
+# Small tray Clawd: drawn at 10 px wide so it doubles cleanly to 20/24 px tray slots.
+.OOOOOOOO.
+.OkOOOOkO.
+.OkOOOOkO.
+OOOOOOOOOO
+.OOOOOOOO.
+.O.O..O.O.

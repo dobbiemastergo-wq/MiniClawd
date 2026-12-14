@@ -15,6 +15,23 @@ public static class Art
     public static PixelSprite Sprite(string name) => PixelSprite.Parse(ReadText($"sprites.{name}.txt"), Palette);
 
     /// <summary>
+    /// The app icon at <paramref name="size"/> px: picks whichever icon sprite fills the square best
+    /// at a whole-number scale (the 16 px drawing for 16/32/48, the 10 px one for 20/24/40).
+    /// </summary>
+    public static Bitmap AppIcon(int size)
+    {
+        static int FilledPixels(PixelSprite s, int size)
+        {
+            var side = Math.Max(s.Width, s.Height);
+            var scaled = Math.Max(1, size / side) * side;
+            return scaled <= size ? scaled : 0;
+        }
+
+        var best = new[] { Sprite("icon"), Sprite("icon-small") }.MaxBy(s => FilledPixels(s, size))!;
+        return ToIconBitmap(best, size);
+    }
+
+    /// <summary>
     /// A square icon bitmap: the sprite scaled by a whole number and centred, so every sprite pixel
     /// becomes an equal block (stretching 16 px to 20 or 24 px would double some columns and not others).
     /// </summary>
