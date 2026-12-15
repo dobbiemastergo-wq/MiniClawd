@@ -5,8 +5,12 @@ using System.Text;
 namespace MiniClawd.Claude;
 
 /// <summary>
-/// A tiny HTTP endpoint on 127.0.0.1 that Claude Code's hooks post to. Loopback only; it answers every
-/// request with an empty 204 so the hook finishes at once. Bodies are handed over raw and never stored.
+/// A tiny HTTP endpoint on 127.0.0.1 that Claude Code's hooks post to. Loopback only; it answers a hook with an
+/// empty 204 so the hook finishes at once. Bodies are handed over raw and never stored.
+/// Only Claude Code's hooks (curl on this PC) get through, never a web page: a browser can't send
+/// <c>application/json</c> to another site without asking first (and the 404 here says no), and it always adds an
+/// Origin (and Sec-Fetch-*) header, which is refused. The Host must be exactly 127.0.0.1:port, so a website can't
+/// point its own domain name at this PC to look local (DNS rebinding).
 /// </summary>
 public sealed class HookListener : IDisposable
 {
@@ -76,7 +80,7 @@ public sealed class HookListener : IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 timeout.CancelAfter(TimeSpan.FromSeconds(5));
                 var stream = client.GetStream();
-                var (ok, body) = await ReadRequest(stream, timeout.Token).ConfigureAwait(false);
+                var (ok, body) = await ReadRequest(stream, timeout.Token, Port).ConfigureAwait(false);
                 await stream.WriteAsync(ok ? NoContent : NotFound, timeout.Token).ConfigureAwait(false);
                 if (ok && body.Length > 0) _onHook(body);
             }
@@ -87,8 +91,11 @@ public sealed class HookListener : IDisposable
         }
     }
 
-    /// <summary>Reads "POST /hook" with a Content-Length body. Anything else is refused.</summary>
-    internal static async Task<(bool Ok, byte[] Body)> ReadRequest(Stream stream, CancellationToken token)
+    /// <summary>
+    /// Reads "POST /hook" with a JSON body, as Claude Code's hooks send it. Anything else is refused: other paths,
+    /// other content types, anything from a browser (Origin or Sec-Fetch-* headers) and any Host but 127.0.0.1:port.
+    /// </summary>
+    internal static async Task<(bool Ok, byte[] Body)> ReadRequest(Stream stream, CancellationToken token, int port = DefaultPort)
     {
         var buffer = new byte[MaxHeader];
         var filled = 0;
@@ -107,12 +114,20 @@ public sealed class HookListener : IDisposable
         if (request.Length < 2 || request[0] != "POST" || request[1] != "/hook") return (false, []);
 
         var length = 0;
+        string? host = null, type = null;
         foreach (var line in lines.Skip(1))
         {
             var colon = line.IndexOf(':');
-            if (colon > 0 && line[..colon].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
-                int.TryParse(line[(colon + 1)..].Trim(), out length);
+            if (colon <= 0) continue;
+            var name = line[..colon].Trim();
+            var value = line[(colon + 1)..].Trim();
+            if (name.Equals("Origin", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("Sec-Fetch-", StringComparison.OrdinalIgnoreCase)) return (false, []); // a browser
+            if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)) int.TryParse(value, out length);
+            else if (name.Equals("Host", StringComparison.OrdinalIgnoreCase)) host = host is null ? value : ""; // two Hosts: no
+            else if (name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) type = value;
         }
+        if (host != $"127.0.0.1:{port}" || !IsJson(type)) return (false, []);
         if (length <= 0 || length > MaxBody) return (length == 0, []);
 
         var body = new byte[length];
@@ -127,6 +142,10 @@ public sealed class HookListener : IDisposable
         }
         return (true, body);
     }
+
+    /// <summary>"application/json", maybe with parameters such as "; charset=utf-8".</summary>
+    private static bool IsJson(string? contentType) =>
+        contentType?.Split(';')[0].Trim().Equals("application/json", StringComparison.OrdinalIgnoreCase) == true;
 
     private static int IndexOf(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle) => haystack.IndexOf(needle);
 

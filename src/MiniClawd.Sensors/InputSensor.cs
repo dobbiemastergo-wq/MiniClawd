@@ -19,6 +19,7 @@ internal sealed class InputSensor(Action<string> publish, Func<double> clock)
     public void Install()
     {
         if (Installed) return;
+        _keyboard.Reset(); // key-ups missed while the hook was out
         var module = Win32.GetModuleHandle(null);
         _keyboardProc = OnKey;
         _mouseProc = OnMouse;
@@ -44,11 +45,16 @@ internal sealed class InputSensor(Action<string> publish, Func<double> clock)
                 var vk = Marshal.ReadInt32(lParam); // KBDLLHOOKSTRUCT.vkCode
                 // Caps Lock hasn't toggled yet when the hook sees the press.
                 var capsOn = vk == Win32.VK_CAPITAL && (Win32.GetKeyState(Win32.VK_CAPITAL) & 1) == 0;
-                foreach (var e in _keyboard.Key(vk, down, clock(), capsOn)) publish(e);
+                // The modifiers really held at a press (their own key-ups can get lost, e.g. after Win+L).
+                Modifiers? held = down ? new(Held(Win32.VK_CONTROL), Held(Win32.VK_MENU), Held(Win32.VK_SHIFT),
+                    Held(Win32.VK_LWIN) || Held(Win32.VK_RWIN)) : null;
+                foreach (var e in _keyboard.Key(vk, down, clock(), capsOn, held)) publish(e);
             }
         }
         return Win32.CallNextHookEx(_keyboardHook, code, wParam, lParam);
     }
+
+    private static bool Held(int vk) => (Win32.GetAsyncKeyState(vk) & 0x8000) != 0;
 
     private nint OnMouse(int code, nint wParam, nint lParam)
     {

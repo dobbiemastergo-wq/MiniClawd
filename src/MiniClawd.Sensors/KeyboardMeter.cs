@@ -1,9 +1,15 @@
 namespace MiniClawd.Sensors;
 
+/// <summary>Which modifier keys are really held right now (from the keyboard's state, not from events).</summary>
+public readonly record struct Modifiers(bool Ctrl, bool Alt, bool Shift, bool Win);
+
 /// <summary>
 /// Turns key presses into a few kinds of moment: typing fast, Enter, Backspace mashing, Caps Lock, shortcuts,
 /// screenshots and shell combos. Only these are kept; which keys you type is looked at for this and then
 /// forgotten, never stored or logged. Times are in seconds.
+/// Some key-ups never arrive (Win+L and Ctrl+Alt+Del finish on the lock screen; the hook is out during full
+/// screen), so nothing may stay "held" on events alone: modifiers come from the real key state when given, and a
+/// key counts as held only while its auto-repeat keeps coming.
 /// </summary>
 public sealed class KeyboardMeter
 {
@@ -15,13 +21,26 @@ public sealed class KeyboardMeter
     public const int FastKeys = 12;
     public const double FastWindow = 2;
 
-    private readonly HashSet<int> _down = [];
+    /// <summary>Longest gap between a press and its auto-repeat (Windows' longest repeat delay is 1 s).</summary>
+    public const double RepeatGap = 1.1;
+
+    private readonly Dictionary<int, double> _down = []; // key → when it last went down (or repeated)
     private readonly Queue<double> _presses = new(), _backspaces = new(), _undos = new();
     private bool _ctrl, _alt, _shift, _win, _altTabbed;
     private double _lastFast = double.MinValue;
 
-    /// <summary>A key went down or up. <paramref name="capsOn"/>: whether Caps Lock is on after this press.</summary>
-    public IReadOnlyList<string> Key(int vk, bool down, double t, bool capsOn = false)
+    /// <summary>Forgets every held key, e.g. when the hook goes (back) in.</summary>
+    public void Reset()
+    {
+        _down.Clear();
+        _ctrl = _alt = _shift = _win = _altTabbed = false;
+    }
+
+    /// <summary>
+    /// A key went down or up. <paramref name="capsOn"/>: whether Caps Lock is on after this press.
+    /// <paramref name="held"/>: the modifiers really held at a press; they win over what key events said.
+    /// </summary>
+    public IReadOnlyList<string> Key(int vk, bool down, double t, bool capsOn = false, Modifiers? held = null)
     {
         switch (vk)
         {
@@ -39,7 +58,15 @@ public sealed class KeyboardMeter
             _down.Remove(vk);
             return [];
         }
-        if (!_down.Add(vk)) return []; // held down: auto-repeat isn't a new press
+        // Held down: auto-repeat isn't a new press. A press long after the last one means its key-up got lost.
+        var repeat = _down.TryGetValue(vk, out var last) && t - last <= RepeatGap;
+        _down[vk] = t;
+        if (repeat) return [];
+        if (held is { } m)
+        {
+            if (!m.Alt && _alt) _altTabbed = false;
+            (_ctrl, _alt, _shift, _win) = (m.Ctrl, m.Alt, m.Shift, m.Win);
+        }
 
         if (_win && vk == Tab) return ["shell.taskview"];
         if (_ctrl && _win && vk is Left or Right) return ["desktop.switched"];
