@@ -25,7 +25,7 @@ internal sealed class ClaudeMenu
         Refresh();
     }
 
-    private bool Connected()
+    public bool Connected()
     {
         try
         {
@@ -40,20 +40,26 @@ internal sealed class ClaudeMenu
     private void Refresh()
     {
         var connected = Connected();
+        _status.Text = Status(connected);
+        _connect.Enabled = !connected;
+        _disconnect.Enabled = connected;
+    }
+
+    /// <summary>One line on the link: not connected, waiting, or who he's following.</summary>
+    public string Status(bool connected)
+    {
         var presence = _bridge.Presence();
-        _status.Text = _bridge.Problem is { } problem ? problem
+        return _bridge.Problem is { } problem ? problem
             : !connected ? "Not connected"
             : presence.Model is null && presence.Buddies.Count == 0 ? "Connected · waiting for a session"
             : $"Connected · following {Name(presence.Model)}" +
               (presence.Buddies.Count > 0 ? $" · {presence.Buddies.Count} more session(s)" : "") +
               (presence.Clones.Count > 0 ? $" · {presence.Clones.Count} subagent(s)" : "");
-        _connect.Enabled = !connected;
-        _disconnect.Enabled = connected;
     }
 
     private static string Name(string? model) => model ?? "a session";
 
-    private void Connect()
+    public void Connect()
     {
         string? before;
         string after;
@@ -116,7 +122,7 @@ internal sealed class ClaudeMenu
         }
     }
 
-    private void Disconnect()
+    public void Disconnect()
     {
         try
         {

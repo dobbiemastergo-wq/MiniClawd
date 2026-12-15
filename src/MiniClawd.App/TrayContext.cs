@@ -19,8 +19,12 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ClaudeBridge _claude;
     private readonly SensorHub _sensors;
     private DebugWindow? _debug;
+    private SettingsWindow? _settingsWindow;
+    private readonly ClaudeMenu _claudeMenu;
     private readonly ToolStripMenuItem _show;
     private readonly ToolStripMenuItem[] _sizes;
+    private PetSettings _settings = PetSettings.Load();
+    private readonly System.Windows.Forms.Timer _clock = new() { Interval = 30_000 };
 
     public TrayContext()
     {
@@ -51,23 +55,32 @@ internal sealed class TrayContext : ApplicationContext
         _menu.Items.Add(drawer);
 
         var size = new ToolStripMenuItem("Size");
-        _sizes = [.. new[] { ("Small", 2), ("Medium", 3), ("Large", 4) }.Select(s =>
-            new ToolStripMenuItem(s.Item1, null, (_, _) => SetSize(s.Item2)) { Tag = s.Item2, Checked = s.Item2 == _pet.SizeLevel })];
+        _sizes = [.. new[] { ("Small", 2), ("Medium", 3), ("Large", 4), ("Huge", 5) }.Select(s =>
+            new ToolStripMenuItem(s.Item1, null, (_, _) => Change(_settings with { Size = s.Item2 })) { Tag = s.Item2 })];
         size.DropDownItems.AddRange(_sizes);
         _menu.Items.Add(size);
+        var quiet = new ToolStripMenuItem("Quiet hours", null, (_, _) => Change(_settings with { QuietHours = !_settings.QuietHours }));
+        _menu.Opening += (_, _) =>
+        {
+            quiet.Checked = _settings.QuietHours;
+            quiet.Text = $"Quiet hours ({_settings.QuietFrom:00}:00–{_settings.QuietTo:00}:00)";
+            drawer.Visible = _settings.Drawer;
+        };
+        _menu.Items.Add(quiet);
 
         _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add(new ClaudeMenu(_claude).Item);
-        var input = new ToolStripMenuItem("Notice my mouse and keyboard") { Checked = true, CheckOnClick = true };
-        input.ToolTipText = "Counts and shortcuts only, never what you type. Always off while something is full screen.";
-        input.CheckedChanged += (_, _) => _sensors.InputEnabled = input.Checked;
-        _menu.Items.Add(input);
-        _menu.Items.Add("Debug window", null, (_, _) => ShowDebug());
-        _menu.Items.Add(new ToolStripMenuItem("Settings (coming soon)") { Enabled = false });
+        _claudeMenu = new ClaudeMenu(_claude);
+        _menu.Items.Add(_claudeMenu.Item);
+        _menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => ShowSettings()) { Font = new Font(_menu.Font, FontStyle.Bold) });
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("Quit", null, (_, _) => ExitThread());
 
         _tray = new NotifyIcon { Icon = _icon, Text = "Mini Clawd", ContextMenuStrip = _menu, Visible = true };
+        _tray.DoubleClick += (_, _) => ShowSettings();
+
+        Apply(_settings);
+        _clock.Tick += (_, _) => _brain.Quiet = _settings.IsQuiet(DateTime.Now.Hour);
+        _clock.Start();
 
         _pet.MenuRequested += (_, at) => _menu.Show(at);
         _pet.Show();
@@ -105,14 +118,45 @@ internal sealed class TrayContext : ApplicationContext
         _pet.Paused = !shown;
     }
 
-    private void SetSize(int level)
+    private void ShowSettings()
     {
-        _pet.SizeLevel = level;
-        foreach (var item in _sizes) item.Checked = (int)item.Tag! == level;
+        if (_settingsWindow is null || _settingsWindow.IsDisposed)
+        {
+            _settingsWindow = new SettingsWindow(_settings, _claudeMenu, Change, ShowDebug);
+            _settingsWindow.FormClosed += (_, _) => _settingsWindow = null;
+        }
+        _settingsWindow.Show();
+        if (_settingsWindow.WindowState == FormWindowState.Minimized) _settingsWindow.WindowState = FormWindowState.Normal;
+        _settingsWindow.Activate();
+    }
+
+    /// <summary>A setting changed (in the window or the tray): use it and save it.</summary>
+    private void Change(PetSettings settings)
+    {
+        Apply(settings.Clamped());
+        _settings.Save();
+    }
+
+    private void Apply(PetSettings settings)
+    {
+        _settings = settings;
+        _pet.SizeLevel = settings.Size;
+        _pet.Opacity = (byte)Math.Round(settings.Opacity * 255 / 100.0);
+        _pet.OnlyScreen = settings.Screen;
+        _pet.ShowBuddies = settings.ShowBuddies;
+        _pet.ShowClones = settings.ShowClones;
+        _pet.ShowHats = settings.ShowHats;
+        _pet.DrawerEnabled = settings.Drawer;
+        _brain.Liveliness = settings.Liveliness;
+        _brain.Quiet = settings.IsQuiet(DateTime.Now.Hour);
+        _sensors.SetOff(settings.Off);
+        foreach (var item in _sizes) item.Checked = (int)item.Tag! == settings.Size;
     }
 
     protected override void ExitThreadCore()
     {
+        _clock.Dispose();
+        _settingsWindow?.Dispose();
         _debug?.Dispose();
         _claude.Dispose();
         _sensors.Dispose();

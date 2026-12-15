@@ -76,6 +76,18 @@ public sealed class World
 
     private Rectangle _virtual = SystemInformation.VirtualScreen;
 
+    /// <summary>The one screen he lives on (its device name), or null for all of them.</summary>
+    public string? OnlyScreen { get; set; }
+
+    /// <summary>The screens he may use: the chosen one if it's connected, otherwise all.</summary>
+    public static Screen[] Allowed(string? only)
+    {
+        var all = Screen.AllScreens;
+        if (only is null) return all;
+        var chosen = all.Where(s => s.DeviceName == only).ToArray();
+        return chosen.Length > 0 ? chosen : all;
+    }
+
     /// <summary>
     /// Inside his drawer: the room, in room pixels × scale, instead of the screens. Its platforms (the floor, with
     /// <see cref="Platform.Window"/> 0, and the tops of furniture, with negative ids) replace the windows.
@@ -100,8 +112,8 @@ public sealed class World
             _platforms.AddRange(RoomPlatforms);
             return;
         }
-        Screens = Screen.AllScreens;
-        _virtual = SystemInformation.VirtualScreen;
+        Screens = Allowed(OnlyScreen);
+        _virtual = Screens.Length == 1 ? Screens[0].Bounds : SystemInformation.VirtualScreen;
 
         _windows.Clear();
         Native.EnumWindows(_collect, 0);
@@ -111,6 +123,7 @@ public sealed class World
         {
             var (hwnd, b) = _windows[i];
             var monitor = Screen.FromRectangle(Rectangle.FromLTRB((int)b.Left, (int)b.Top, (int)b.Right, (int)b.Bottom));
+            if (Screens.Length == 1 && monitor.DeviceName != Screens[0].DeviceName) continue;
             if (b.Top - headroom < monitor.Bounds.Top) continue; // maximized, or too high to see him
 
             var above = _windows.Take(i).Select(w => w.Box);
@@ -124,7 +137,8 @@ public sealed class World
             _platforms.Add(new Platform(s.WorkingArea.Left, s.WorkingArea.Right, s.WorkingArea.Bottom, 0));
     }
 
-    public Screen ScreenAt(double x, double y) => Screen.FromPoint(new Point((int)x, (int)Math.Min(y, int.MaxValue)));
+    public Screen ScreenAt(double x, double y) =>
+        Screens.Length == 1 ? Screens[0] : Screen.FromPoint(new Point((int)x, (int)Math.Min(y, int.MaxValue)));
 
     /// <summary>The floor under x: the bottom of the work area of the monitor at that column.</summary>
     public Platform FloorAt(double x, double y)

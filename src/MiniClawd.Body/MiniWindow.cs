@@ -12,6 +12,10 @@ namespace MiniClawd.Body;
 /// </summary>
 public sealed class MiniWindow : Form
 {
+    /// <summary>As see-through as he is (255: solid).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public byte Fade { get; set; } = 255;
+
     private const double PopSeconds = 0.25, PuffSeconds = 0.45;
 
     private readonly ClawdArt _art = ClawdArt.Load();
@@ -122,7 +126,7 @@ public sealed class MiniWindow : Form
         var puff = _leaving >= 0 ? (now - _leaving) / PuffSeconds : (now - _born) / PuffSeconds;
         var hop = moving ? Math.Abs(Math.Sin(now * 14)) * 2 * scale : 0;
         // Clones shimmer: their see-through-ness pulses.
-        var opacity = IsClone ? (byte)(160 + 50 * Math.Sin(now * 5)) : (byte)255;
+        var opacity = (byte)((IsClone ? 160 + 50 * Math.Sin(now * 5) : 255) * Fade / 255);
         Busy = moving || grow < 1 || puff < 1 || IsClone ||
                Mini.State is WorkState.Working or WorkState.Waiting or WorkState.Failed;
 

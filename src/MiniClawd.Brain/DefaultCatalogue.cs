@@ -119,7 +119,7 @@ public static class DefaultCatalogue
             },
             new("oh no", Moves.Nervous)
             {
-                Triggers = ["claude.error", "app.error", "app.crashed"], Priority = 90, Duration = S(2.5),
+                Triggers = ["claude.error", "app.error", "app.crashed"], Priority = 90, Duration = S(2.5), Cooldown = S(10),
                 Interruptible = false, Variants = [Variants.Grumpy, Variants.Nervous], Then = "thinking",
             },
             new("compacting", Moves.Squish)
@@ -153,18 +153,18 @@ public static class DefaultCatalogue
             new("curious", Moves.Curious)
             {
                 Triggers = ["window.opened", "app.launched", "clipboard.copied", "device.plugged"],
-                Priority = 20, Duration = S(2), Cooldown = S(6), Variants = [Variants.Grumpy, Variants.Sleepy],
+                Priority = 20, Duration = S(2), Cooldown = S(20), Variants = [Variants.Grumpy, Variants.Sleepy],
             },
 
             // Windows and apps. Mild and with long cooldowns: he notices, he doesn't nag (see PLAN risk 15).
             new("bye", Moves.Wave)
             {
-                Triggers = ["app.closed"], Priority = 15, Duration = S(1.5), Cooldown = S(20),
+                Triggers = ["app.closed"], Priority = 15, Duration = S(1.5), Cooldown = S(30),
                 Variants = [Variants.Grumpy, Variants.Sleepy],
             },
             new("whoa", Moves.Startle)
             {
-                Triggers = ["window.maximized"], Priority = 20, Duration = S(1.5), Cooldown = S(15),
+                Triggers = ["window.maximized"], Priority = 20, Duration = S(1.5), Cooldown = S(30),
                 Variants = [Variants.Grumpy, Variants.Nervous],
             },
             new("neat", Moves.Happy)
@@ -178,16 +178,16 @@ public static class DefaultCatalogue
             },
             new("whoosh", Moves.Dizzy)
             {
-                Triggers = ["desktop.switched"], Priority = 30, Duration = S(1.5), Cooldown = S(4),
+                Triggers = ["desktop.switched"], Priority = 30, Duration = S(1.5), Cooldown = S(10),
             },
             new("peek", Moves.Look)
             {
                 Triggers = ["shell.start", "shell.alttab", "shell.taskview", "desktop.added", "desktop.removed"],
-                Priority = 10, Duration = S(1.5), Cooldown = S(8),
+                Priority = 10, Duration = S(1.5), Cooldown = S(30),
             },
             new("ding", Moves.Hop)
             {
-                Triggers = ["notification.shown"], Priority = 25, Duration = S(1.2), Cooldown = S(15),
+                Triggers = ["notification.shown"], Priority = 25, Duration = S(1.2), Cooldown = S(30),
             },
             new("got it", Moves.Hop)
             {
@@ -209,12 +209,12 @@ public static class DefaultCatalogue
             },
             new("offline", Moves.Nervous)
             {
-                Triggers = ["network.lost"], EndsOn = ["network.back"], Priority = 30, MaxDuration = S(90),
+                Triggers = ["network.lost"], EndsOn = ["network.back"], Priority = 30, MaxDuration = S(90), Cooldown = S(60),
                 Variants = [Variants.Grumpy, Variants.Nervous],
             },
             new("online again", Moves.Happy)
             {
-                Triggers = ["network.back"], Priority = 20, Duration = S(1.5), Variants = [Variants.Grumpy],
+                Triggers = ["network.back"], Priority = 20, Duration = S(1.5), Cooldown = S(60), Variants = [Variants.Grumpy],
             },
             new("big download", Moves.Coffee)
             {
@@ -266,11 +266,12 @@ public static class DefaultCatalogue
             },
             new("welcome back", Moves.Wave)
             {
-                Triggers = ["system.unlock"], Priority = 40, Duration = S(2), Variants = [Variants.Sleepy, Variants.Grumpy],
+                Triggers = ["system.unlock"], Priority = 40, Duration = S(2), Cooldown = S(30), Variants = [Variants.Sleepy, Variants.Grumpy],
             },
             new("morning stretch", Moves.Stretch)
             {
-                Triggers = ["system.wake", "time.morning"], Priority = 40, Duration = S(2.6), Then = "welcome back",
+                Triggers = ["system.wake", "time.morning"], Priority = 40, Duration = S(2.6), Cooldown = TimeSpan.FromMinutes(10),
+                Then = "welcome back",
             },
             new("new screen", Moves.Dizzy)
             {
@@ -290,15 +291,16 @@ public static class DefaultCatalogue
             },
             new("weekend!", Moves.Celebrate)
             {
-                Triggers = ["time.weekend"], Priority = 35, Duration = S(3), Variants = [Variants.Sleepy, Variants.Happy],
+                Triggers = ["time.weekend"], Priority = 35, Duration = S(3), Cooldown = TimeSpan.FromHours(6),
+                Variants = [Variants.Sleepy, Variants.Happy],
             },
             new("yawn", Moves.Sit)
             {
-                Triggers = ["time.late"], Priority = 20, Duration = S(4), Variants = [Variants.Sleepy],
+                Triggers = ["time.late"], Priority = 20, Duration = S(4), Cooldown = TimeSpan.FromMinutes(45), Variants = [Variants.Sleepy],
             },
             new("take a break", Moves.Coffee)
             {
-                Triggers = ["user.streak"], Priority = 30, Duration = S(8),
+                Triggers = ["user.streak"], Priority = 30, Duration = S(8), Cooldown = TimeSpan.FromMinutes(30),
             },
 
             new("bye trash", Moves.Wave)
@@ -310,7 +312,7 @@ public static class DefaultCatalogue
             // Mouse and keyboard (counts and shortcuts only).
             new("rage", Moves.Startle)
             {
-                Triggers = ["mouse.rageclick"], Priority = 35, Duration = S(1.5), Cooldown = S(8),
+                Triggers = ["mouse.rageclick"], Priority = 35, Duration = S(1.5), Cooldown = S(20),
                 Variants = [Variants.Grumpy, Variants.Nervous],
             },
             new("scroll dizzy", Moves.Dizzy)
@@ -341,7 +343,7 @@ public static class DefaultCatalogue
             },
             new("pose", Moves.Pose)
             {
-                Triggers = ["shortcut.screenshot"], Priority = 40, Duration = S(2), Cooldown = S(10),
+                Triggers = ["shortcut.screenshot"], Priority = 40, Duration = S(2), Cooldown = S(30),
             },
 
             // ---- Boredom: what he does when nothing happens -------------------------------------------
