@@ -8,7 +8,7 @@ namespace MiniClawd.Body;
 /// Draws him (body, props, tilt, squash) and his particles onto a surface. Used by his own window and by his
 /// drawer, which draws him inside his room.
 /// </summary>
-internal sealed class ClawdPainter(ClawdArt art) : IDisposable
+public sealed class ClawdPainter(ClawdArt art) : IDisposable
 {
     private readonly uint[] _frame = new uint[art.Width * art.Height];
     private readonly Bitmap _sprite = new(art.Width, art.Height, PixelFormat.Format32bppPArgb);

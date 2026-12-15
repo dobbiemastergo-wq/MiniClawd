@@ -2,6 +2,10 @@
 
 A tiny pixel Clawd that lives on your Windows desktop. Drag him around, throw him, and watch him react (never with words, only animations, props and effects) to what happens on your PC and to every step Claude Code takes.
 
+![Mini Clawd standing on the taskbar, being grabbed and tossed onto a window, dancing to music, then working with Claude Code in his hat and celebrating](docs/demo.gif)
+
+<sub>Filmed from his real code on a made-up desktop ([tools/FilmClawd.cs](tools/FilmClawd.cs)).</sub>
+
 > **Unofficial fan project.** Mini Clawd is not made by, endorsed by, or affiliated with Anthropic. "Claude" and "Claude Code" are Anthropic's names. All sprites in this repository are original pixel art drawn for this project; none of Anthropic's artwork is used.
 
 ## Status
