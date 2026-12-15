@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# The website gets its GIFs from docs/ when it is published (see .github/workflows/pages.yml).
+site/img/*.gif
