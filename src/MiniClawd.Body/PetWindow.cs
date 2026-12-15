@@ -25,10 +25,7 @@ public sealed class PetWindow : Form
     private readonly FrameClock _clock;
     private int _refreshRate = 60;
     private readonly Stopwatch _time = Stopwatch.StartNew();
-    private readonly uint[] _frame;
-    private readonly Bitmap _sprite;
-    private readonly ImageAttributes _crisp = new();
-    private readonly SolidBrush _brush = new(Color.Transparent);
+    private readonly ClawdPainter _painter;
 
     private readonly LayeredSurface _surface = new();
     private double _last, _nextChecks;
@@ -41,7 +38,6 @@ public sealed class PetWindow : Form
     private readonly EventBus _bus;
     private int _performing = -1;
     private bool _userIdle;
-    private readonly Palette _palette = Art.Palette;
 
     /// <summary>Sprite pixels are drawn this many screen pixels wide at 100% display scaling.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -50,6 +46,16 @@ public sealed class PetWindow : Form
     /// <summary>What Claude Code is up to (his hat, buddies and clones); read a few times a second.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Func<ClaudePresence>? Presence { get; set; }
+
+    private readonly DrawerWindow _drawer;
+    private bool _stored, _drawerWasVisible;
+    private double _nextDrawerCheck;
+
+    /// <summary>He's in his drawer (or just went in or came out): the app updates its menu.</summary>
+    public event Action<bool>? StoredChanged;
+
+    /// <summary>Whether he's in his drawer.</summary>
+    public bool Stored => _stored;
 
     private readonly List<MiniWindow> _minis = [];
     private double _nextPresence, _groundY = double.NaN, _lastPetX = double.NaN;
@@ -74,9 +80,14 @@ public sealed class PetWindow : Form
         Cursor = Cursors.Hand;
         Text = "Mini Clawd";
 
-        _frame = new uint[_art.Width * _art.Height];
-        _sprite = new Bitmap(_art.Width, _art.Height, PixelFormat.Format32bppPArgb);
-        _crisp.SetWrapMode(WrapMode.TileFlipXY); // no half-transparent fringe on the sprite's edges
+        _painter = new ClawdPainter(_art);
+        _drawer = new DrawerWindow(_art);
+        _drawer.TakeOutRequested += point => TakeOut(point, carried: true);
+        _drawer.ComeOutRequested += () => TakeOut(null, carried: false);
+        _drawer.CarryMoved += point => _clawd.DragTo(Now, point);
+        _drawer.CarryReleased += point => ReleaseAt(point);
+        _drawer.Decorated += () => { if (_stored) _clawd.SetRoomPlatforms(_drawer.RoomPlatforms()); };
+        _drawer.Inside = () => _stored ? (_clawd.X, _clawd.Y) : null;
 
         _clock = new FrameClock(this, Tick);
     }
@@ -113,11 +124,141 @@ public sealed class PetWindow : Form
         _clawd.Spawn();
         _last = Now;
         _clock.Fps = 30;
+        _drawer.Scale = DrawerScale();
+        if (_drawer.Home.Inside) BeginInvoke(() => PutAway(landing: false)); // he was in his drawer last time
+    }
+
+    // ---- His drawer -----------------------------------------------------------------------------
+
+    private int DrawerScale()
+    {
+        var corner = Screen.AllScreens.OrderByDescending(s => s.Bounds.Right).First().WorkingArea;
+        var dpi = Native.DpiAt(corner.Right - 1, corner.Bottom - 1);
+        return Math.Max(1, (int)Math.Round(SizeLevel * dpi / 96.0, MidpointRounding.AwayFromZero));
+    }
+
+    /// <summary>Into his drawer: he drops in from the top, at <paramref name="screen"/> if given.</summary>
+    public void PutAway(Point? screen = null, bool landing = true)
+    {
+        if (_stored) return;
+        if (_clawd.IsHeld) _clawd.Release(Now, Cursor.Position);
+        _drawer.Scale = DrawerScale();
+        _clawd.Scale = _drawer.Scale;
+        var room = _drawer.RoomBounds;
+        var at = screen is { } p ? _drawer.ToRoom(p) : new Point(room.Width / 2, room.Height / 3);
+        var x = Math.Clamp(at.X, 12 * _clawd.Scale, room.Width - 12 * _clawd.Scale);
+        _clawd.EnterRoom(room, _drawer.RoomPlatforms(), x, Math.Clamp(at.Y, 16 * _clawd.Scale, room.Height / 2));
+        _stored = true;
+        _drawer.SetInside(true);
+        base.Hide();
+        foreach (var mini in _minis) mini.Hide();
+        if (landing) _drawer.ShowLanding(Now);
+        _bus.Publish(PetEvent.Now("pet.stored"));
+        StoredChanged?.Invoke(true);
+    }
+
+    /// <summary>
+    /// Out of his drawer: held under the cursor (<paramref name="carried"/>, dragged out of the room), or dropped
+    /// next to the drawer.
+    /// </summary>
+    public void TakeOut(Point? cursor = null, bool carried = false)
+    {
+        if (!_stored) return;
+        var origin = _drawer.RoomOrigin;
+        var s = _clawd.Scale;
+        double x, y;
+        if (carried && cursor is { } c)
+        {
+            x = origin.X + _clawd.X;
+            y = origin.Y + _clawd.Y;
+        }
+        else
+        {
+            x = origin.X - 24 * s;
+            y = origin.Y + 10 * s;
+        }
+        _stored = false;
+        _drawer.SetInside(false);
+        _clawd.LeaveRoom(x, y);
+        if (carried && cursor is { } held)
+        {
+            _clawd.Grab(Now, held);
+            _clock.Fps = Math.Min(_refreshRate, 144);
+        }
+        _lastKey = "";
+        if (!_paused && !_hiddenForFullScreen) base.Show();
+        Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        _bus.Publish(PetEvent.Now("pet.out"));
+        StoredChanged?.Invoke(false);
+    }
+
+    /// <summary>Let go of him: into the drawer if he's over it, otherwise a normal drop or throw.</summary>
+    private void ReleaseAt(Point cursor)
+    {
+        if (_clawd.IsHeld && _drawer.Accepts(cursor))
+        {
+            PutAway(cursor);
+            return;
+        }
+        _clawd.Release(Now, cursor);
+    }
+
+    /// <summary>Drawer bookkeeping each frame: slide it, draw it, and run his life inside while he's stored.</summary>
+    private bool StepDrawer(double now, double dt)
+    {
+        var cursor = Cursor.Position;
+        if (now >= _nextDrawerCheck)
+        {
+            _nextDrawerCheck = now + 2;
+            var scale = DrawerScale();
+            if (scale != _drawer.Scale)
+            {
+                _drawer.Scale = scale;
+                if (_stored)
+                {
+                    PutBackAfterRescale();
+                }
+            }
+        }
+        _drawer.Step(now, dt, cursor, !_stored && _clawd.IsHeld && _drawer.NearEdge(cursor));
+        if (_stored && _drawer.ShowingRoom)
+        {
+            _clawd.Scale = _drawer.Scale;
+            _clawd.Update(dt, now, _drawer.ToRoom(cursor));
+        }
+        _drawer.Render(_stored ? _clawd : null, now);
+
+        // The drawer just slid out: keep him above it while he's carried over it.
+        if (_drawer.Visible && !_drawerWasVisible && Visible)
+            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        _drawerWasVisible = _drawer.Visible;
+        return _drawer.Busy;
+    }
+
+    /// <summary>The screen's scaling changed while he's inside: put him back on the floor at the new size.</summary>
+    private void PutBackAfterRescale()
+    {
+        _stored = false;
+        _clawd.LeaveRoom(0, 0);
+        PutAway(landing: false);
+    }
+
+    /// <summary>In his drawer he goes to his furniture: the bed to sleep, the bookshelf to read, and so on.</summary>
+    private void UseFurniture(string move)
+    {
+        if (!_stored || _clawd.IsHeld || _drawer.SpotFor(move) is not { } spot) return;
+        if (Math.Abs(spot.X - _clawd.X) < 6 * _clawd.Scale && Math.Abs(spot.Y - _clawd.Y) < 2) return;
+        _clawd.PopTo(spot.X, spot.Y - 2 * _clawd.Scale);
     }
 
     /// <summary>Drop him back onto the main screen (e.g. if he got lost).</summary>
     public void Respawn()
     {
+        if (_stored)
+        {
+            TakeOut();
+            return;
+        }
         _clawd.Spawn();
         _lastKey = "";
     }
@@ -130,8 +271,8 @@ public sealed class PetWindow : Form
         set
         {
             _paused = value;
-            if (value) { base.Hide(); _clock.Fps = 1; }
-            else if (!_hiddenForFullScreen) { base.Show(); _lastKey = ""; }
+            if (value) { base.Hide(); _drawer.Hide(); _clock.Fps = 1; }
+            else if (!_hiddenForFullScreen && !_stored) { base.Show(); _lastKey = ""; }
         }
     }
 
@@ -162,16 +303,27 @@ public sealed class PetWindow : Form
             if (fullScreen != _hiddenForFullScreen)
             {
                 _hiddenForFullScreen = fullScreen;
-                if (fullScreen) base.Hide();
-                else if (!_paused) { base.Show(); _lastKey = ""; }
+                if (fullScreen) { base.Hide(); _drawer.Hide(); }
+                else if (!_paused && !_stored) { base.Show(); _lastKey = ""; }
             }
-            if (Visible) Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
+            if (Visible && !_drawer.Busy) Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
         if (_paused || _hiddenForFullScreen)
         {
             foreach (var mini in _minis) mini.Hide();
+            if (_drawer.Visible) _drawer.Hide();
             _clock.Fps = 1; // just keep checking whether he may come back
+            return;
+        }
+
+        if (_stored)
+        {
+            // In his drawer: nothing is drawn while it's shut, only the edge is watched for the mouse.
+            foreach (var mini in _minis) mini.Hide();
+            var drawerBusy = StepDrawer(now, dt);
+            _clock.Fps = drawerBusy || (_drawer.ShowingRoom && _clawd.Pace == Pace.Motion) ? Math.Min(_refreshRate, 144)
+                : _drawer.ShowingRoom && _clawd.Pace == Pace.Busy ? 30 : 10;
             return;
         }
 
@@ -180,8 +332,11 @@ public sealed class PetWindow : Form
         _clawd.Update(dt, now, Cursor.Position);
         Render();
         var minisBusy = StepMinis(now, dt);
+        if (_stored) return; // just went in
+        var drawerMoving = StepDrawer(now, dt);
         _clock.Fps = _clawd.Pace switch
         {
+            _ when drawerMoving => Math.Min(_refreshRate, 144),
             Pace.Motion => Math.Min(_refreshRate, 144),
             Pace.Busy => 30,
             _ when minisBusy => 30,
@@ -205,7 +360,11 @@ public sealed class PetWindow : Form
         var id = choice?.Id ?? 0;
         if (id == _performing) return;
         _performing = id;
-        _clawd.Perform(choice?.Move ?? Moves.Idle, choice?.Variant ?? Variants.Normal, now, choice?.Reaction.Staged ?? true);
+        var move = choice?.Move ?? Moves.Idle;
+        UseFurniture(move);
+        _clawd.Perform(move, choice?.Variant ?? Variants.Normal, now, choice?.Reaction.Staged ?? true);
+        // Something needs you while he's shut in: the drawer rattles.
+        if (_stored && choice is { } c && (c.Move == Moves.Wave || c.Reaction.Priority >= 80)) _drawer.Rattle(now);
     }
 
     /// <summary>The prop name of a model's hat.</summary>
@@ -322,29 +481,9 @@ public sealed class PetWindow : Form
         var w = (_art.Width + 2 * MarginX) * s;
         var h = (_art.Height + MarginTop + MarginBottom) * s;
         var g = _surface.Ensure(w, h);
-
-        _art.Compose(look, _frame);
-        var data = _sprite.LockBits(new Rectangle(0, 0, _art.Width, _art.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-        for (var y = 0; y < _art.Height; y++)
-            Marshal.Copy((int[])(object)_frame, y * _art.Width, data.Scan0 + y * data.Stride, _art.Width);
-        _sprite.UnlockBits(data);
-
         g.ResetTransform();
         g.Clear(Color.Transparent);
-
-        // Feet → squash → tilt around the pivot (the grab point while he's held) → place in the window.
-        var (px, py) = _clawd.Pivot;
-        var squash = _clawd.Squash;
-        g.TranslateTransform((float)(fx + px), (float)(fy + py));
-        if (_clawd.Angle != 0) g.RotateTransform((float)_clawd.Angle);
-        g.TranslateTransform((float)-px, (float)-py);
-        g.ScaleTransform((float)(s * (1 - squash * 0.6)), (float)(s * (1 + squash)));
-        g.TranslateTransform((float)-feetX, (float)-feetY);
-        g.DrawImage(_sprite, new Rectangle(0, 0, _art.Width, _art.Height), 0, 0, _art.Width, _art.Height, GraphicsUnit.Pixel, _crisp);
-        g.ResetTransform();
-
-        foreach (var p in _clawd.Particles) DrawParticle(g, p, originX, originY, s);
-
+        _painter.Paint(g, _clawd, originX, originY);
         _surface.Present(Handle, originX, originY);
     }
 
@@ -361,77 +500,6 @@ public sealed class PetWindow : Form
         File.AppendAllText(FpsLog, $"{now:F1}s {_framesThisSecond} fps {_clawd.Activity} refresh={_refreshRate}{Environment.NewLine}");
         _framesThisSecond = 0;
         _fpsSecond = now;
-    }
-
-    private static readonly string[] ZGlyph = ["####", "..#.", ".#..", "####"];
-    private static readonly string[] HeartGlyph = [".#.#.", "#####", ".###.", "..#.."];
-    private static readonly string[] SweatGlyph = [".#", "##", "##"];
-    private static readonly string[] SparkGlyph = ["#", "#", "#", ".", "#"];
-    private static readonly string[] StarGlyph = [".#.", "###", ".#."];
-    private static readonly string[] NoteGlyph = ["..##", "..#.", ".##.", ".##."];
-    private static readonly string[] BubbleGlyph = [".#.", "#.#", ".#."];
-
-    private void DrawParticle(Graphics g, Particle p, int originX, int originY, int s)
-    {
-        var fade = 1 - p.Age / p.Life;
-        var x = (float)Math.Round(p.X - originX);
-        var y = (float)Math.Round(p.Y - originY);
-        var glyphPixel = Math.Max(1, (s + 1) / 2);
-        var late = (int)(255 * Math.Min(1, fade * 3)); // solid, fading out over the last third
-
-        switch (p.Kind)
-        {
-            case ParticleKind.Dust:
-                Fill(g, x, y, s, 200 * fade, _palette['g']);
-                break;
-            case ParticleKind.Puff:
-                Fill(g, x, y, s, 170 * fade, _palette['g']);
-                break;
-            case ParticleKind.Confetti:
-                Fill(g, x, y, s, late, p.Colour);
-                break;
-            case ParticleKind.Z:
-                // The z grows as it floats up.
-                Glyph(g, ZGlyph, x, y, Math.Max(1, s / 2) * (p.Age < 0.8 ? 1 : 2), 230 * Math.Min(1, fade * 1.5), _palette['z']);
-                break;
-            case ParticleKind.Heart:
-                Glyph(g, HeartGlyph, x, y, glyphPixel, late, _palette['p']);
-                break;
-            case ParticleKind.Sweat:
-                Glyph(g, SweatGlyph, x, y, glyphPixel, late, _palette['b']);
-                break;
-            case ParticleKind.Spark:
-                Glyph(g, SparkGlyph, x, y, glyphPixel, late, _palette['y']);
-                break;
-            case ParticleKind.Star:
-                Glyph(g, StarGlyph, x, y, glyphPixel, late, _palette['y']);
-                break;
-            case ParticleKind.Note:
-                Glyph(g, NoteGlyph, x, y, glyphPixel, late, _palette['v']);
-                break;
-            case ParticleKind.Bubble:
-                Glyph(g, BubbleGlyph, x, y, glyphPixel, Math.Min(190, late), _palette['b']);
-                break;
-            case ParticleKind.Thought:
-                Fill(g, x, y, s, late, _palette['z']);
-                break;
-        }
-    }
-
-    private void Fill(Graphics g, float x, float y, int size, double alpha, uint argb)
-    {
-        _brush.Color = Color.FromArgb((int)Math.Clamp(alpha, 0, 255), Color.FromArgb((int)argb));
-        g.FillRectangle(_brush, x, y, size, size);
-    }
-
-    private void Glyph(Graphics g, string[] glyph, float x, float y, int pixel, double alpha, uint argb)
-    {
-        _brush.Color = Color.FromArgb((int)Math.Clamp(alpha, 0, 255), Color.FromArgb((int)argb));
-        var w = glyph[0].Length * pixel;
-        var h = glyph.Length * pixel;
-        for (var row = 0; row < glyph.Length; row++)
-            for (var col = 0; col < glyph[row].Length; col++)
-                if (glyph[row][col] == '#') g.FillRectangle(_brush, x - w / 2f + col * pixel, y - h / 2f + row * pixel, pixel, pixel);
     }
 
     // ---- Mouse: grab anywhere on him, throw, or right-click for the menu -------------------------
@@ -458,14 +526,14 @@ public sealed class PetWindow : Form
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button == MouseButtons.Left) _clawd.Release(Now, Cursor.Position);
+        if (e.Button == MouseButtons.Left) ReleaseAt(Cursor.Position);
         else if (e.Button == MouseButtons.Right) MenuRequested?.Invoke(this, Cursor.Position);
     }
 
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
-        if (_clawd.IsHeld && !Capture) _clawd.Release(Now, Cursor.Position);
+        if (_clawd.IsHeld && !Capture && !_stored) ReleaseAt(Cursor.Position);
     }
 
     protected override void Dispose(bool disposing)
@@ -475,9 +543,8 @@ public sealed class PetWindow : Form
             _subscription.Dispose();
             _clock.Dispose();
             foreach (var mini in _minis) mini.Dispose();
-            _sprite.Dispose();
-            _crisp.Dispose();
-            _brush.Dispose();
+            _painter.Dispose();
+            _drawer.Dispose();
         }
         _surface.Dispose();
         base.Dispose(disposing);

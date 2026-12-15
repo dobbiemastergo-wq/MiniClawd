@@ -74,15 +74,34 @@ public sealed class World
     /// <summary>All monitors, outer bounds and work areas, in physical pixels.</summary>
     public Screen[] Screens { get; private set; } = Screen.AllScreens;
 
-    public Rectangle VirtualBounds { get; private set; } = SystemInformation.VirtualScreen;
+    private Rectangle _virtual = SystemInformation.VirtualScreen;
+
+    /// <summary>
+    /// Inside his drawer: the room, in room pixels × scale, instead of the screens. Its platforms (the floor, with
+    /// <see cref="Platform.Window"/> 0, and the tops of furniture, with negative ids) replace the windows.
+    /// </summary>
+    public Rectangle? Room { get; set; }
+
+    public IReadOnlyList<Platform> RoomPlatforms { get; set; } = [];
+
+    public Rectangle VirtualBounds => Room ?? _virtual;
+
+    /// <summary>How high he can fly at x: the top of the monitor there, or the room's ceiling.</summary>
+    public double TopAt(double x, double y) => Room?.Top ?? ScreenAt(x, y).Bounds.Top;
 
     /// <param name="self">His own window, never a platform.</param>
     /// <param name="headroom">Height of his body: an edge too close to a monitor's top would hide him.</param>
     public void Scan(nint self, double headroom)
     {
         _self = self;
+        if (Room is not null)
+        {
+            _platforms.Clear();
+            _platforms.AddRange(RoomPlatforms);
+            return;
+        }
         Screens = Screen.AllScreens;
-        VirtualBounds = SystemInformation.VirtualScreen;
+        _virtual = SystemInformation.VirtualScreen;
 
         _windows.Clear();
         Native.EnumWindows(_collect, 0);
@@ -110,6 +129,8 @@ public sealed class World
     /// <summary>The floor under x: the bottom of the work area of the monitor at that column.</summary>
     public Platform FloorAt(double x, double y)
     {
+        if (Room is { } room)
+            return RoomPlatforms.FirstOrDefault(p => p.Window == 0, new Platform(room.Left, room.Right, room.Bottom, 0));
         var s = ScreenAt(x, y).WorkingArea;
         return new Platform(s.Left, s.Right, s.Bottom, 0);
     }

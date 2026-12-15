@@ -22,3 +22,15 @@ v A98BF0  violet (confetti, handheld game)
 e A9573B  body side face (when he turns)
 V 5B3FA8  wizard hat (Opus)
 B 3E7BD6  headband (Sonnet)
+# His drawer and its furniture (M7)
+T 8B5A2B  wood
+t 5C3A1E  wood dark
+u B8834F  wood light
+R F1E6CF  cream (sheets, pillow)
+P 3E8E4A  leaf dark
+Q F4A259  orange (lampshade, fish)
+a 5B9BD5  sky and screen blue
+j FFC9D6  light pink
+i FFF1B0  warm light
+m 8E6BB0  plum (blanket, beanbag)
+s A7B0BA  stone grey
