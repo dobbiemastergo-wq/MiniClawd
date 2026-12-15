@@ -43,6 +43,54 @@ public sealed class PetWindow : Form
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int SizeLevel { get; set; } = 3;
 
+    /// <summary>How see-through he is: 255 solid.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public byte Opacity
+    {
+        get => _opacity;
+        set
+        {
+            _opacity = value;
+            _lastKey = "";
+        }
+    }
+
+    private byte _opacity = 255;
+
+    /// <summary>The one screen he lives on (its device name), or null for all of them.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string? OnlyScreen
+    {
+        get => _clawd.OnlyScreen;
+        set => _clawd.OnlyScreen = value;
+    }
+
+    /// <summary>Show Claude Code's other sessions as buddies, subagents as clones, and the model's hat.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool ShowBuddies { get; set; } = true;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool ShowClones { get; set; } = true;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool ShowHats { get; set; } = true;
+
+    /// <summary>His drawer at the right screen edge. Switching it off takes him out of it.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool DrawerEnabled
+    {
+        get => _drawerEnabled;
+        set
+        {
+            _drawerEnabled = value;
+            if (value) return;
+            if (_stored) TakeOut();
+            _drawer.Hide();
+        }
+    }
+
+    private bool _drawerEnabled = true;
+
     /// <summary>What Claude Code is up to (his hat, buddies and clones); read a few times a second.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Func<ClaudePresence>? Presence { get; set; }
@@ -140,7 +188,7 @@ public sealed class PetWindow : Form
     /// <summary>Into his drawer: he drops in from the top, at <paramref name="screen"/> if given.</summary>
     public void PutAway(Point? screen = null, bool landing = true)
     {
-        if (_stored) return;
+        if (_stored || !_drawerEnabled) return;
         if (_clawd.IsHeld) _clawd.Release(Now, Cursor.Position);
         _drawer.Scale = DrawerScale();
         _clawd.Scale = _drawer.Scale;
@@ -195,7 +243,7 @@ public sealed class PetWindow : Form
     /// <summary>Let go of him: into the drawer if he's over it, otherwise a normal drop or throw.</summary>
     private void ReleaseAt(Point cursor)
     {
-        if (_clawd.IsHeld && _drawer.Accepts(cursor))
+        if (_clawd.IsHeld && _drawerEnabled && _drawer.Accepts(cursor))
         {
             PutAway(cursor);
             return;
@@ -333,7 +381,7 @@ public sealed class PetWindow : Form
         Render();
         var minisBusy = StepMinis(now, dt);
         if (_stored) return; // just went in
-        var drawerMoving = StepDrawer(now, dt);
+        var drawerMoving = _drawerEnabled && StepDrawer(now, dt);
         _clock.Fps = _clawd.Pace switch
         {
             _ when drawerMoving => Math.Min(_refreshRate, 144),
@@ -387,10 +435,10 @@ public sealed class PetWindow : Form
         {
             _nextPresence = now + 0.25;
             var p = presence();
-            _clawd.Hat = HatFor(p.Model);
+            _clawd.Hat = ShowHats ? HatFor(p.Model) : null;
             _clawd.Tempo = Models.Tempo(Models.Family(p.Model));
-            Sync(p.Clones, clone: true, now);
-            Sync(p.Buddies, clone: false, now);
+            Sync(ShowClones ? p.Clones : [], clone: true, now);
+            Sync(ShowBuddies ? p.Buddies : [], clone: false, now);
         }
         if (_minis.Count == 0) return false;
 
@@ -439,6 +487,7 @@ public sealed class PetWindow : Form
             var x = _clawd.X + side * offset;
             if (x < area.Left + 10 * ms || x > area.Right - 10 * ms) x = _clawd.X - side * offset; // no room: other side
             if (!mini.Visible) mini.Show();
+            mini.Fade = _opacity;
             mini.Step(now, dt, x, _groundY, ms, _clawd.X, follow);
             busy |= mini.Busy;
         }
@@ -452,7 +501,7 @@ public sealed class PetWindow : Form
             if (wanted.FirstOrDefault(w => w.Id == mini.Id) is { } update)
             {
                 mini.Mini = update;
-                if (!clone) mini.Hat = HatFor(update.Model);
+                if (!clone) mini.Hat = ShowHats ? HatFor(update.Model) : null;
             }
             else
             {
@@ -460,7 +509,7 @@ public sealed class PetWindow : Form
             }
         }
         foreach (var w in wanted.Where(w => !_minis.Any(m => m.IsClone == clone && m.Id == w.Id)))
-            _minis.Add(new MiniWindow(w, clone, now) { Hat = clone ? null : HatFor(w.Model) });
+            _minis.Add(new MiniWindow(w, clone, now) { Hat = clone || !ShowHats ? null : HatFor(w.Model) });
     }
 
     private void Render()
@@ -484,7 +533,7 @@ public sealed class PetWindow : Form
         g.ResetTransform();
         g.Clear(Color.Transparent);
         _painter.Paint(g, _clawd, originX, originY);
-        _surface.Present(Handle, originX, originY);
+        _surface.Present(Handle, originX, originY, _opacity);
     }
 
     // Opt-in diagnostics: set MINICLAWD_FPS_LOG to a file path to log frames per second and activity.

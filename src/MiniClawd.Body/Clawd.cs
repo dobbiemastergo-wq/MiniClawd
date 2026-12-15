@@ -187,10 +187,24 @@ public sealed class Clawd
         _bounces = 0;
     }
 
-    /// <summary>Drop him in from above the bottom-right of the main screen.</summary>
+    /// <summary>The one screen he lives on (its device name), or null for all of them.</summary>
+    public string? OnlyScreen
+    {
+        get => _world.OnlyScreen;
+        set
+        {
+            if (_world.OnlyScreen == value) return;
+            _world.OnlyScreen = value;
+            _nextScan = 0;
+            if (!InRoom && value is not null && !World.Allowed(value).Any(s => s.Bounds.Contains((int)X, (int)Y))) Spawn();
+        }
+    }
+
+    /// <summary>Drop him in from above the bottom-right of his screen (the main one, unless he has one chosen).</summary>
     public void Spawn()
     {
-        var area = Screen.PrimaryScreen!.WorkingArea;
+        var screens = World.Allowed(_world.OnlyScreen);
+        var area = (screens.Length == 1 ? screens[0] : Screen.PrimaryScreen!).WorkingArea;
         X = area.Right - area.Width * 0.15;
         Y = area.Top + area.Height * 0.25;
         VX = VY = 0;

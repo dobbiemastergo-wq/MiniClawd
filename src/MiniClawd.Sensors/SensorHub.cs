@@ -9,7 +9,7 @@ namespace MiniClawd.Sensors;
 /// heat, the network, devices, power and system events, and the clock. While
 /// anything runs full screen (a game above all) the mouse and keyboard hooks are removed completely, for
 /// anti-cheat safety, and he stops listening to the sound; both come back when it's gone. You can also switch the
-/// input hooks off altogether (<see cref="InputEnabled"/>).
+/// input hooks off altogether, and any other sense (<see cref="SetOff"/>).
 /// </summary>
 public sealed class SensorHub : IDisposable
 {
@@ -37,22 +37,42 @@ public sealed class SensorHub : IDisposable
     public SensorHub(EventBus bus)
     {
         _bus = bus;
-        _windows = new WindowSensor(Publish, Clock,
+        _windows = new WindowSensor((type, app) => { if (On(Sense.WindowsAndApps)) Publish(type, app); }, Clock,
             (action, ms) => Task.Delay(ms).ContinueWith(_ => _thread.Post(action), TaskScheduler.Default));
-        _privacy = new PrivacySensor(Publish);
-        _clipboard = new ClipboardSensor((type, kind) => Publish(type, "kind", kind));
-        _recycleBin = new RecycleBinSensor(Publish);
-        _files = new FileSensor((type, kind) => Publish(type, "kind", kind));
-        _audio = new AudioSensor(Publish);
-        _hardware = new HardwareSensor((type, value) => Publish(type, "value", value));
-        _network = new NetworkSensor((type, value) => Publish(type, "value", value));
-        _devices = new DeviceSensor((type, kind) => Publish(type, "kind", kind));
-        _system = new SystemSensor((type, value) => Publish(type, "value", value));
+        _privacy = new PrivacySensor((type, app) => { if (On(Sense.MicAndCamera)) Publish(type, app); });
+        _clipboard = new ClipboardSensor((type, kind) => { if (On(Sense.Clipboard)) Publish(type, "kind", kind); });
+        _recycleBin = new RecycleBinSensor((type, app) => { if (On(Sense.Files)) Publish(type, app); });
+        _files = new FileSensor((type, kind) => { if (On(Sense.Files)) Publish(type, "kind", kind); });
+        _audio = new AudioSensor((type, key, value) => { if (On(Sense.Sound)) Publish(type, key, value); });
+        _hardware = new HardwareSensor((type, value) => { if (On(Sense.LoadAndHeat)) Publish(type, "value", value); });
+        _network = new NetworkSensor((type, value) => { if (On(Sense.Network)) Publish(type, "value", value); });
+        _devices = new DeviceSensor((type, kind) => { if (On(Sense.Devices)) Publish(type, "kind", kind); });
+        _system = new SystemSensor((type, value) => { if (On(Sense.SystemAndTime)) Publish(type, "value", value); });
         _input = new InputSensor(type =>
         {
             if (type == "desktop.switched") _windows.DesktopSwitchedByKeys();
             Publish(type, null);
         }, Clock);
+    }
+
+    private volatile Sense[] _off = [];
+    private bool _audioPaused;
+
+    private bool On(Sense sense) => Array.IndexOf(_off, sense) < 0;
+
+    /// <summary>
+    /// Senses switched off in the settings: their events are dropped, and where that saves work they stop
+    /// altogether (the mouse and keyboard hooks come out, sound capture stops, polling skips them).
+    /// </summary>
+    public void SetOff(IEnumerable<Sense> off)
+    {
+        _off = [.. off];
+        _inputEnabled = On(Sense.MouseAndKeyboard);
+        _thread.Post(() =>
+        {
+            UpdateInput();
+            UpdateAudio();
+        });
     }
 
     /// <summary>Whether the mouse and keyboard hooks are in right now (off in full screen, or when switched off).</summary>
@@ -61,16 +81,6 @@ public sealed class SensorHub : IDisposable
     /// <summary>What's full screen right now, as of the last check.</summary>
     public Fullscreen Fullscreen => _fullscreen;
 
-    /// <summary>Lets him notice your mouse and keyboard (on by default). Off removes the hooks.</summary>
-    public bool InputEnabled
-    {
-        get => _inputEnabled;
-        set
-        {
-            _inputEnabled = value;
-            _thread.Post(UpdateInput);
-        }
-    }
 
     public void Start()
     {
@@ -109,20 +119,21 @@ public sealed class SensorHub : IDisposable
     private void Tick()
     {
         _windows.Poll();
-        _clipboard.Poll();
+        if (On(Sense.Clipboard)) _clipboard.Poll();
         if (++_ticks % 4 == 0) // once a second
         {
             CheckFullscreen();
-            _privacy.Poll();
+            if (On(Sense.MicAndCamera)) _privacy.Poll();
         }
         if (_ticks % 8 == 0) // every 2 s
         {
-            _recycleBin.Poll();
-            _hardware.Poll(Clock());
+            if (On(Sense.Files)) _recycleBin.Poll();
+            if (On(Sense.LoadAndHeat)) _hardware.Poll(Clock());
         }
-        if (_ticks % 32 == 0) _network.Poll(Clock()); // every 8 s (reading 40-odd network adapters takes ~4 ms)
-        if (_ticks % 120 == 1) // every 30 s
-            foreach (var e in _clockwork.Tick(DateTime.Now, Win32Sys.IdleSeconds())) Publish(e, null);
+        if (_ticks % 32 == 0 && On(Sense.Network)) _network.Poll(Clock()); // every 8 s (40-odd adapters take ~4 ms)
+        if (_ticks % 120 == 1) // every 30 s; the clock keeps counting (breaks, mornings) even while switched off
+            foreach (var e in _clockwork.Tick(DateTime.Now, Win32Sys.IdleSeconds()))
+                if (On(Sense.SystemAndTime)) Publish(e, null);
         if (_ticks % 240 == 0) _system.Power(); // the battery percentage drifts without an event
         if (_ticks % 2400 == 0) _system.CheckUpdate(); // every 10 min
     }
@@ -135,17 +146,20 @@ public sealed class SensorHub : IDisposable
         if (now == _fullscreen) return;
         var was = _fullscreen;
         _fullscreen = now;
-        if (now == Fullscreen.None)
-        {
-            Publish("fullscreen.off", null);
-            _audio.Resume();
-        }
-        else if (was == Fullscreen.None)
-        {
-            Publish("fullscreen.on", now.ToString().ToLowerInvariant());
-            _audio.Pause();
-        }
+        if (now == Fullscreen.None) Publish("fullscreen.off", null);
+        else if (was == Fullscreen.None) Publish("fullscreen.on", now.ToString().ToLowerInvariant());
         UpdateInput();
+        UpdateAudio();
+    }
+
+    /// <summary>Sound capture only while sound is switched on and nothing is full screen.</summary>
+    private void UpdateAudio()
+    {
+        var pause = !On(Sense.Sound) || _fullscreen != Fullscreen.None;
+        if (pause == _audioPaused) return;
+        _audioPaused = pause;
+        if (pause) _audio.Pause();
+        else _audio.Resume();
     }
 
     /// <summary>Hooks in when allowed and nothing is full screen; otherwise fully out.</summary>

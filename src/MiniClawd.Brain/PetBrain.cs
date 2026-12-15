@@ -32,6 +32,35 @@ public sealed class PetBrain
     public Choice? Current { get; private set; }
     public Catalogue Catalogue => _catalogue;
 
+    /// <summary>
+    /// 0 chill … 2 normal … 4 lively: cooldowns and the rests between things he does on his own are longer when
+    /// he's chill and shorter when he's lively.
+    /// </summary>
+    public int Liveliness
+    {
+        get => _liveliness;
+        set => _liveliness = Math.Clamp(value, 0, PetSettings.MaxLiveliness);
+    }
+
+    private int _liveliness = 2;
+    private static readonly double[] CooldownScales = [3, 1.7, 1, 0.6, 0.35];
+    private static readonly double[] RestScales = [4, 2, 1, 0.6, 0.35];
+
+    /// <summary>
+    /// Quiet hours: he still reacts to you (grabbing, coming back), to Claude Code and to the mic and camera, and
+    /// to anything urgent (priority 80 and up); the rest of the PC he lets pass. On his own he only does calm
+    /// things.
+    /// </summary>
+    public bool Quiet { get; set; }
+
+    /// <summary>Event types he still reacts to in quiet hours, by prefix.</summary>
+    public static readonly string[] QuietKeeps = ["pet.", "user.", "claude.", "camera.", "mic."];
+
+    public const int QuietUrgent = 80;
+
+    /// <summary>What he still does on his own in quiet hours.</summary>
+    public static readonly string[] CalmMoves = [Moves.Sit, Moves.Sleep, Moves.Read, Moves.Look, Moves.Coffee, Moves.Music, Moves.Laptop];
+
     /// <summary>Every new diary line, as it happens.</summary>
     public event Action<BrainLog>? Logged;
 
@@ -68,7 +97,7 @@ public sealed class PetBrain
         var typeReady = DateTimeOffset.MinValue;
         if (_catalogue.EventCooldowns.TryGetValue(e.Type, out var typeCooldown)
             && _typeTriggered.TryGetValue(e.Type, out var lastTriggered))
-            typeReady = lastTriggered + typeCooldown;
+            typeReady = lastTriggered + typeCooldown * CooldownScales[_liveliness];
         var typeCooling = now < typeReady;
 
         Reaction? best = null;
@@ -86,14 +115,20 @@ public sealed class PetBrain
                 }
                 return;
             }
+            if (Quiet && r.Priority < QuietUrgent && !QuietKeeps.Any(e.Type.StartsWith))
+            {
+                Write(now, LogKind.Skip, $"{r.Name}: quiet hours");
+                return;
+            }
             if (typeCooling)
             {
                 Write(now, LogKind.Skip, $"{e.Type} is cooling down ({Left(typeReady, now)} left)");
                 return;
             }
-            if (_reactionStarted.TryGetValue(r.Name, out var started) && now - started < r.Cooldown)
+            var cooldown = r.Cooldown * CooldownScales[_liveliness];
+            if (_reactionStarted.TryGetValue(r.Name, out var started) && now - started < cooldown)
             {
-                Write(now, LogKind.Skip, $"{r.Name} is cooling down ({Left(started + r.Cooldown, now)} left)");
+                Write(now, LogKind.Skip, $"{r.Name} is cooling down ({Left(started + cooldown, now)} left)");
                 continue;
             }
             best = r;
@@ -150,7 +185,7 @@ public sealed class PetBrain
 
     private void Bored(DateTimeOffset now)
     {
-        var options = _catalogue.Reactions.Where(r => r.Boredom is not null)
+        var options = _catalogue.Reactions.Where(r => r.Boredom is not null && (!Quiet || CalmMoves.Contains(r.Move)))
             .Select(r => (Reaction: r, Weight: Math.Max(0, r.Boredom!(Mood))))
             .Where(o => o.Weight > 0)
             .ToArray();
@@ -194,7 +229,8 @@ public sealed class PetBrain
     }
 
     /// <summary>A breather before boredom picks something; shorter when he's full of energy.</summary>
-    private TimeSpan Rest() => TimeSpan.FromSeconds((1.5 + _rng.NextDouble() * 4) * (1.5 - Mood.Energy));
+    private TimeSpan Rest() =>
+        TimeSpan.FromSeconds((1.5 + _rng.NextDouble() * 4) * (1.5 - Mood.Energy) * RestScales[_liveliness] * (Quiet ? 2 : 1));
 
     private static string Left(DateTimeOffset until, DateTimeOffset now) => $"{(until - now).TotalSeconds:F1} s";
 
