@@ -17,13 +17,12 @@ Early days. See [docs/PLAN.md](docs/PLAN.md) for the full plan and the [issues](
 | 4 | Sensors: windows, apps, mouse and keyboard | ✅ |
 | 5 | Sensors: sound, mic and camera, clipboard, files, notifications | ✅ |
 | 6 | Sensors: load and heat, network, devices, power, system, time | ✅ |
-| 7 | Drawer: his own little drawer at the screen edge to put him away in, which you decorate | |
-| 8 | AI eyes: a small local model that labels what's on screen | |
-| 9 | Settings and polish | |
+| 7 | Drawer: his own little drawer at the screen edge to put him away in, which you decorate | ✅ |
+| 8 | Settings and polish | |
 
 ## Privacy
 
-Everything runs on your PC. No keylogging (only counts and shortcuts), screen glances are off by default and never saved, there's an ignore list and a blindfold hotkey. The pet itself never contacts the internet.
+Everything runs on your PC. No keylogging (only counts and shortcuts), no reading what's on your screen or in your windows (apps are known by their .exe name only), no AI. The pet itself never contacts the internet.
 
 ## Run it
 
