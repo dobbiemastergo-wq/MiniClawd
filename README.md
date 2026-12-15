@@ -235,6 +235,7 @@ The full story, decisions included, is in [docs/PLAN.md](docs/PLAN.md). Every mi
 | v0.7 | Sensors: load and heat, network, devices, power, system, time |
 | v0.8 | His drawer |
 | v1.0 | Settings and polish |
+| v1.0.1 | Security and fixes: only Claude Code's own hooks get in, no stuck keys after Win+L |
 
 Ideas for new reactions are welcome as [issues](https://github.com/dobbiemastergo-wq/MiniClawd/issues) labelled `idea`.
 
