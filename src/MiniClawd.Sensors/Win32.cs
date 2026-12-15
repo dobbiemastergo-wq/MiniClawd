@@ -36,7 +36,7 @@ internal static class Win32
     // Cursors and Windows' "busy" states
     public const int IDC_WAIT = 32514, IDC_APPSTARTING = 32650;
     public const int QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4;
-    public const int VK_CAPITAL = 0x14;
+    public const int VK_CAPITAL = 0x14, VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT
@@ -98,6 +98,7 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO info);
     [DllImport("user32.dll")] public static extern nint LoadCursor(nint instance, nint id);
     [DllImport("user32.dll")] public static extern short GetKeyState(int vk);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] public static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(nint monitor, ref MONITORINFO info);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out RECT value, int size);

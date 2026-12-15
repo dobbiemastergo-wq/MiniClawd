@@ -77,6 +77,41 @@ public class KeyboardMeterTests
     }
 
     [Fact]
+    public void A_lost_win_key_up_doesnt_silence_him()
+    {
+        // Win+L: Win and L go down, their key-ups happen on the lock screen where the hook can't see them.
+        var k = new KeyboardMeter();
+        var none = new Modifiers(false, false, false, false);
+        k.Key(Win, true, 0);
+        Assert.Empty(k.Key('L', true, 0.1, held: new Modifiers(false, false, false, true)));
+
+        // Back at the desk: the real key state says nothing is held.
+        Assert.Equal(["keyboard.enter"], k.Key(Enter, true, 60, held: none));
+        k.Key(Enter, false, 60.1);
+        Assert.Empty(k.Key('L', true, 61, held: none)); // L counts as a new press again, not as still held
+        Assert.Contains("keyboard.fast", Enumerable.Range(0, 14).SelectMany(i => Press(k, 'A' + i, 62 + i * 0.1)));
+    }
+
+    [Fact]
+    public void A_held_key_whose_key_up_got_lost_counts_again_later()
+    {
+        var k = new KeyboardMeter();
+        k.Key(Enter, true, 0); // its key-up never arrives
+        Assert.Empty(k.Key(Enter, true, 0.5)); // auto-repeat
+        Assert.Equal(["keyboard.enter"], k.Key(Enter, true, 0.5 + KeyboardMeter.RepeatGap + 0.1));
+    }
+
+    [Fact]
+    public void Reset_forgets_held_keys()
+    {
+        var k = new KeyboardMeter();
+        k.Key(Ctrl, true, 0);
+        k.Key(Enter, true, 0.1);
+        k.Reset();
+        Assert.Equal(["keyboard.enter"], k.Key(Enter, true, 0.2));
+    }
+
+    [Fact]
     public void Ordinary_keys_make_no_events_of_their_own()
     {
         var k = new KeyboardMeter();

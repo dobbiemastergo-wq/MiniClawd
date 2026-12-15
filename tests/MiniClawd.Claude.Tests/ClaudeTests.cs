@@ -196,6 +196,35 @@ public class ClaudeHooksTests
     }
 
     [Fact]
+    public void Odd_hooks_of_someone_elses_dont_break_him()
+    {
+        const string odd = """
+            {"hooks": {
+              "Stop": [ "just a string", 7, { "hooks": [ "x", { "type": "command", "args": [1, true, {"a": 1}, null] } ] } ],
+              "PreToolUse": { "not": "an array" }
+            }}
+            """;
+        Assert.False(ClaudeHooks.HasHooks(odd));
+        var added = ClaudeHooks.WithHooks(odd);
+        Assert.False(ClaudeHooks.HasHooks(added)); // PreToolUse isn't a list, so he can't add himself there
+        var back = JsonNode.Parse(ClaudeHooks.WithoutHooks(added))!["hooks"]!;
+        Assert.Equal(3, back["Stop"]!.AsArray().Count); // all of yours kept, his taken out
+        Assert.Equal("an array", (string?)back["PreToolUse"]!["not"]); // left alone, not replaced
+        Assert.Throws<FormatException>(() => ClaudeHooks.WithHooks("""{"hooks": "oops"}"""));
+        Assert.True(ClaudeHooks.HasHooks(ClaudeHooks.WithHooks("""{"hooks": null}""")));
+    }
+
+    [Fact]
+    public void Knows_when_writing_back_changes_how_the_file_looks()
+    {
+        Assert.True(ClaudeHooks.Reformats(Mine)); // a comment and a trailing comma
+        Assert.True(ClaudeHooks.Reformats("""{"theme":"dark"}"""));
+        Assert.False(ClaudeHooks.Reformats(ClaudeHooks.WithHooks(Mine)));
+        Assert.False(ClaudeHooks.Reformats("{\r\n  \"theme\": \"dark\"\r\n}\r\n")); // as Claude Code writes it
+        Assert.False(ClaudeHooks.Reformats(null));
+    }
+
+    [Fact]
     public void Removing_from_a_file_that_had_no_hooks_leaves_no_hooks_key()
     {
         var plain = """{"theme":"dark"}""";
@@ -204,7 +233,7 @@ public class ClaudeHooksTests
     }
 
     [Fact]
-    public void Write_keeps_a_backup_of_the_original()
+    public void Write_backs_up_the_file_as_it_was_right_before()
     {
         var dir = Directory.CreateTempSubdirectory("miniclawd-test").FullName;
         try
@@ -212,8 +241,13 @@ public class ClaudeHooksTests
             var path = Path.Combine(dir, "settings.json");
             File.WriteAllText(path, """{"theme":"dark"}""");
             ClaudeHooks.Write(path, ClaudeHooks.WithHooks(ClaudeHooks.Read(path)));
-            ClaudeHooks.Write(path, ClaudeHooks.WithoutHooks(ClaudeHooks.Read(path)));
             Assert.Equal("""{"theme":"dark"}""", File.ReadAllText(path + ".before-miniclawd"));
+
+            // Changed since, then disconnected: the backup is the newer file, not the first one.
+            var connected = ClaudeHooks.Read(path)!.Replace("\"dark\"", "\"light\"");
+            File.WriteAllText(path, connected);
+            ClaudeHooks.Write(path, ClaudeHooks.WithoutHooks(ClaudeHooks.Read(path)));
+            Assert.Equal(connected, File.ReadAllText(path + ".before-miniclawd"));
             Assert.False(ClaudeHooks.HasHooks(ClaudeHooks.Read(path)));
         }
         finally
@@ -225,16 +259,44 @@ public class ClaudeHooksTests
 
 public class HookListenerTests
 {
-    [Fact]
-    public async Task Reads_a_posted_hook()
+    private static readonly byte[] Body = """{"session_id":"a","hook_event_name":"Stop"}"""u8.ToArray();
+
+    /// <summary>A request with these header lines (curl's by default) and the hook body.</summary>
+    private static async Task<(bool Ok, byte[] Body)> Post(params string[] headers)
     {
-        var body = """{"session_id":"a","hook_event_name":"Stop"}"""u8.ToArray();
-        var request = Encoding.ASCII.GetBytes($"POST /hook HTTP/1.1\r\nHost: x\r\nContent-Length: {body.Length}\r\n\r\n")
-            .Concat(body).ToArray();
-        var (ok, read) = await HookListener.ReadRequest(new MemoryStream(request), CancellationToken.None);
-        Assert.True(ok);
-        Assert.Equal(body, read);
+        if (headers.Length == 0) headers = ["Host: 127.0.0.1:47321", "User-Agent: curl/8.13.0", "Content-Type: application/json"];
+        var head = $"POST /hook HTTP/1.1\r\n{string.Join("\r\n", headers)}\r\nContent-Length: {Body.Length}\r\n\r\n";
+        var request = Encoding.ASCII.GetBytes(head).Concat(Body).ToArray();
+        return await HookListener.ReadRequest(new MemoryStream(request), CancellationToken.None);
     }
+
+    [Fact]
+    public async Task Reads_a_hook_as_curl_posts_it()
+    {
+        var (ok, read) = await Post();
+        Assert.True(ok);
+        Assert.Equal(Body, read);
+        Assert.True((await Post("Host: 127.0.0.1:47321", "Content-Type: application/json; charset=utf-8")).Ok);
+    }
+
+    [Theory]
+    // Content types a web page can send without asking first.
+    [InlineData("Host: 127.0.0.1:47321", "Content-Type: text/plain")]
+    [InlineData("Host: 127.0.0.1:47321", "Content-Type: application/x-www-form-urlencoded")]
+    [InlineData("Host: 127.0.0.1:47321", "Content-Type: multipart/form-data; boundary=x")]
+    [InlineData("Host: 127.0.0.1:47321")]
+    // Anything a browser marks as coming from a page.
+    [InlineData("Host: 127.0.0.1:47321", "Content-Type: application/json", "Origin: https://evil.example")]
+    [InlineData("Host: 127.0.0.1:47321", "Content-Type: application/json", "Origin: null")]
+    [InlineData("Host: 127.0.0.1:47321", "Content-Type: application/json", "Sec-Fetch-Mode: no-cors")]
+    // A website's own name pointed at this PC (DNS rebinding), or no/odd Host.
+    [InlineData("Host: evil.example:47321", "Content-Type: application/json")]
+    [InlineData("Host: localhost:47321", "Content-Type: application/json")]
+    [InlineData("Host: 127.0.0.1", "Content-Type: application/json")]
+    [InlineData("Content-Type: application/json")]
+    [InlineData("Host: 127.0.0.1:47321", "Host: evil.example", "Content-Type: application/json")]
+    public async Task Refuses_anything_but_claude_codes_hooks(params string[] headers) =>
+        Assert.False((await Post(headers)).Ok);
 
     [Fact]
     public async Task Refuses_other_paths()
@@ -263,6 +325,56 @@ public class HookListenerTests
         Assert.Equal("claude.tool.search", e.Type);
     }
 
+    [Fact]
+    public async Task The_hook_command_as_written_to_settings_gets_through()
+    {
+        if (!File.Exists(ClaudeHooks.Curl)) return; // curl ships with Windows 10 1803 and later
+        var port = FreePort();
+        var bus = new EventBus();
+        var got = new TaskCompletionSource<PetEvent>();
+        using var _ = bus.Subscribe(e => got.TrySetResult(e));
+        using var bridge = new ClaudeBridge(bus, port);
+        bridge.Start();
+
+        // Exactly what Claude Code runs: the command and args from settings.json, the hook's JSON on stdin.
+        var handler = ClaudeHooks.HookEntry(port)["hooks"]![0]!;
+        var start = new System.Diagnostics.ProcessStartInfo((string)handler["command"]!)
+        {
+            RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true,
+        };
+        foreach (var arg in handler["args"]!.AsArray()) start.ArgumentList.Add((string)arg!);
+        using var curl = System.Diagnostics.Process.Start(start)!;
+        await curl.StandardInput.WriteAsync("""{"session_id":"a","hook_event_name":"PreToolUse","tool_name":"Grep"}""");
+        curl.StandardInput.Close();
+        await curl.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(0, curl.ExitCode);
+        var e = await got.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("claude.tool.search", e.Type);
+    }
+
+    [Fact]
+    public async Task A_web_pages_post_never_reaches_the_bus()
+    {
+        var port = FreePort();
+        var bus = new EventBus();
+        var events = 0;
+        using var _ = bus.Subscribe(_ => Interlocked.Increment(ref events));
+        using var bridge = new ClaudeBridge(bus, port);
+        bridge.Start();
+
+        // What fetch(…, {mode: "no-cors", body: "…"}) sends: text/plain with an Origin.
+        using var http = new HttpClient();
+        var request = new HttpRequestMessage(HttpMethod.Post, HookListener.Url(port))
+        {
+            Content = new StringContent("""{"session_id":"a","hook_event_name":"PreToolUse","tool_name":"Grep"}""", Encoding.UTF8, "text/plain"),
+        };
+        request.Headers.Add("Origin", "https://evil.example");
+        var response = await http.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await Task.Delay(100);
+        Assert.Equal(0, events);
+    }
+
     private static int FreePort()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
@@ -270,5 +382,56 @@ public class HookListenerTests
         var port = ((IPEndPoint)l.LocalEndpoint).Port;
         l.Stop();
         return port;
+    }
+}
+
+public class TranscriptTests
+{
+    private static readonly string Projects = Path.Combine(Path.GetTempPath(), "miniclawd-claude", "projects");
+
+    [Theory]
+    [InlineData(@"\\attacker.example\share\a.jsonl")]
+    [InlineData(@"//attacker.example/share/a.jsonl")]
+    [InlineData(@"\\?\UNC\attacker.example\share\a.jsonl")]
+    [InlineData(@"\\.\pipe\a.jsonl")]
+    [InlineData(@"\\?\C:\a.jsonl")]
+    [InlineData("a.jsonl")]
+    [InlineData(@"\a.jsonl")]
+    [InlineData(@"C:a.jsonl")]
+    [InlineData("")]
+    public void Refuses_paths_that_arent_plain_local_ones(string path) =>
+        Assert.False(ClaudeBridge.IsTranscriptPath(path, [Projects]));
+
+    [Fact]
+    public void Refuses_paths_outside_the_projects_folder_or_not_a_transcript()
+    {
+        Assert.False(ClaudeBridge.IsTranscriptPath(Path.Combine(Projects, "..", "secrets.jsonl"), [Projects]));
+        Assert.False(ClaudeBridge.IsTranscriptPath(Projects + "-not\\a.jsonl", [Projects]));
+        Assert.False(ClaudeBridge.IsTranscriptPath(Path.Combine(Projects, "p", "a.json"), [Projects]));
+        Assert.False(ClaudeBridge.IsTranscriptPath(Path.Combine(Projects, "p", "a.jsonl:stream"), [Projects]));
+        Assert.False(ClaudeBridge.IsTranscriptPath(Path.Combine(Projects, "p", "a.jsonl"), [@"\\server\share\projects"]));
+        Assert.True(ClaudeBridge.IsTranscriptPath(Path.Combine(Projects, "p", "a.jsonl"), [Projects]));
+    }
+
+    [Fact]
+    public void Reads_the_model_only_from_a_transcript_in_the_projects_folder()
+    {
+        var dir = Path.Combine(Projects, "C--some-project");
+        Directory.CreateDirectory(dir);
+        var inside = Path.Combine(dir, "session.jsonl");
+        var outside = Path.Combine(Path.GetTempPath(), "miniclawd-outside.jsonl");
+        const string line = """{"message":{"model":"claude-opus-5-5"}}""";
+        try
+        {
+            File.WriteAllText(inside, line);
+            File.WriteAllText(outside, line);
+            Assert.Equal("claude-opus-5-5", ClaudeBridge.ModelFromTranscript(inside, [Projects]));
+            Assert.Null(ClaudeBridge.ModelFromTranscript(outside, [Projects]));
+        }
+        finally
+        {
+            File.Delete(inside);
+            File.Delete(outside);
+        }
     }
 }
